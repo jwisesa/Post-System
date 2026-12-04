@@ -4,8 +4,9 @@ import Link from "next/link";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { downloadPng } from "@/components/framing/export";
 import { chartFonts } from "@/components/framing/fonts";
-import { buildChecker, COLORS, CONTRASTS, LAYERS, MIN_SQUARE, parseChecker, serializeChecker, type CState } from "@/lib/checker/checker";
+import { buildChecker, fileNameOf, COLORS, CONTRASTS, LAYERS, MIN_SQUARE, parseChecker, serializeChecker, type CState } from "@/lib/checker/checker";
 import { CAMERAS } from "@/lib/framing/cameras";
+import { today } from "@/lib/schedule/dates";
 import { resLabel, SQUEEZES, toggleLayer } from "@/lib/framing/frame";
 import { CheckerBoard } from "./CheckerBoard";
 
@@ -28,7 +29,7 @@ export function CheckerTool({ slug, project, initial }: { slug: string; project:
   );
   async function png() {
     if (!ref.current) return; setBusy(true); setErr("");
-    try { await downloadPng(ref.current, c.W, c.H, `checker-${c.W}x${c.H}-${c.sx}x${c.sy}px`); }
+    try { await downloadPng(ref.current, c.W, c.H, fileNameOf(c, today())); }
     catch (e) { setErr(`Gagal membuat PNG: ${e instanceof Error ? e.message : "tidak diketahui"}`); } finally { setBusy(false); }
   }
   return (
@@ -41,7 +42,9 @@ export function CheckerTool({ slug, project, initial }: { slug: string; project:
         </div>
         <p role="status" className="text-sm text-danger empty:hidden">{err}</p>
         <div className="cb-stage" style={{ aspectRatio: `${c.W} / ${c.H}` }}><CheckerBoard c={c} fonts={chartFonts} svgRef={ref} /></div>
-        <p className="muted text-sm tabular-nums">Kanvas {resLabel(c.W, c.H)} · kotak {c.sx} × {c.sy} px{c.mm ? ` = ${c.mm.toFixed(1)} mm di papan cetak` : ""}</p>
+        <p className="text-sm tabular-nums"><b>Tiap kotak {c.size}</b> · ukuran cetak {Math.round(c.board)} × {Math.round(c.boardH)} mm</p>
+        <p className="muted text-sm tabular-nums">Kanvas {resLabel(c.W, c.H)} · kotak {c.sx} × {c.sy} px</p>
+        <p className="muted text-xs [overflow-wrap:anywhere]">Nama file: <span className="num">{fileNameOf(c, today())}</span></p>
       </div>
       <div className="cb-controls space-y-3">
         {select("cam", "Kamera", [...CAMERAS.map((x): [string, string] => [x.id, `${x.brand} ${x.name}`]), ["custom", "Custom (isi sendiri)"]])}
@@ -58,8 +61,9 @@ export function CheckerTool({ slug, project, initial }: { slug: string; project:
           <div className="grid grid-cols-2 gap-x-3">{Object.entries(LAYERS).map(([k, v]) => <label key={k} className="cb-check"><input type="checkbox" checked={s.layers.includes(k)} onChange={() => set({ layers: toggleLayer(s.layers, k) })} />{v}</label>)}</div>
           <p className="muted text-xs">Koordinat hanya tampil bila kotak cukup besar. Strip info memakai pita tersendiri di bawah (diimbangi pita kosong di atas), grid tidak tertutup.</p>
         </fieldset>
-        {field("project", "Proyek")}{field("lens", "Lensa", "mis. Cooke S7/i")}{field("focal", "Focal length (mm)", "mis. 35", true)}
-        {field("board", "Lebar cetak papan fisik (mm, opsional)", "mis. 1200", true)}
+        {field("project", "Proyek")}{field("ver", "Versi", "1", true)}{field("lens", "Lensa", "mis. Cooke S7/i")}{field("focal", "Focal length (mm)", "mis. 35", true)}
+        {!s.board.trim() && field("cell", "Ukuran tiap kotak saat dicetak (mm)", "50", true)}
+        {field("board", "Atau tentukan lebar papan (mm, opsional)", "kosong = ikut ukuran kotak", true)}
         <p className="muted text-xs">Untuk foto di lokasi: cetak versi desqueezed tanpa skala otomatis, ukur satu kotak dengan penggaris, dan pastikan sama dengan angka mm di atas. Papan harus rata, tegak lurus sumbu lensa, dan tengahnya tepat di tengah bingkai.</p>
       </div>
     </div>

@@ -32,9 +32,11 @@ export function ThemeToggle() {
   );
 }
 
-export function NavLink({ href, exact, icon, children }: { href: string; exact?: boolean; icon?: IconName; children: string }) {
+/** `also`: a sibling route that shares this entry (a tab of the same menu). */
+export function NavLink({ href, exact, also, icon, children }: { href: string; exact?: boolean; also?: string; icon?: IconName; children: string }) {
   const path = usePathname();
-  const active = exact ? path === href : path === href || path.startsWith(`${href}/`);
+  const under = (h: string) => path === h || path.startsWith(`${h}/`);
+  const active = exact ? path === href : under(href) || (!!also && under(also));
   return (
     <Link
       href={href}

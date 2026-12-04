@@ -1,4 +1,5 @@
 import { CAMERAS, FILM, type Camera, type FilmFormat, type Gate, type Mode } from "./cameras";
+import { chartFileName, versionLabel } from "../naming/naming";
 
 export const ASPECTS: { id: string; label: string; ar: number }[] = [
   { id: "239", label: "2.39:1", ar: 2.39 }, { id: "235", label: "2.35:1", ar: 2.35 }, { id: "200", label: "2.00:1", ar: 2 },
@@ -27,6 +28,8 @@ export const lineWidth = (u: number, id: string) => Math.max(1, Math.round(Math.
 export const ratio = (w: number, h: number) => `${(w / h).toFixed(2)}:1`;
 export const resLabel = (w: number, h: number) => `${w} × ${h} · ${ratio(w, h)}`;
 /** Control characters would break the exported SVG/XML and Postgres jsonb. */
+export const fileNameOf = (spec: { info: { project: string; ver: string }; camera: string; W: number; H: number }, today: string) => chartFileName(spec.info.project, "FRAMING", [spec.camera, `${spec.W}x${spec.H}`], spec.info.ver, today);
+
 export const stripCtl = (s: string) => s.replace(/[\u0000-\u001f\u007f]+/g, " ");
 
 const even = (n: number) => Math.max(2, Math.round(n / 2) * 2);
@@ -98,8 +101,8 @@ export function filmStats(f: FilmFormat, g: Gate, scanW: number, fps: number) {
   return { w, h, bytes, mb: bytes / 1e6, gbPerMin: (bytes * fps * 60) / 1e9, ftPerMin, r400: roll(400), r1000: roll(1000) };
 }
 
-export type State = Record<"kind" | "cam" | "mode" | "film" | "gate" | "scan" | "ar" | "guides" | "sq" | "out" | "crop" | "style" | "dsf" | "cc" | "fps" | "lw" | "lens" | "focal" | "tstop" | "body" | "stock" | "glass" | "speed" | "project" | "title" | "dop" | "director" | "production" | "notes" | "unit" | "layers", string>;
-export const DEFAULTS: State = { kind: "digital", cam: CAMERAS[0].id, mode: "", film: FILM[0].id, gate: "", scan: "4096", ar: "178", guides: "239,185", sq: "1", out: "desqueezed", crop: "5", style: "blueprint", dsf: "", cc: "", fps: "24", lw: "normal", lens: "", focal: "", tstop: "", body: "", stock: "", glass: "", speed: "", project: "", title: "", dop: "", director: "", production: "", notes: "", unit: "", layers: PRESETS.blueprint.layers };
+export type State = Record<"kind" | "cam" | "mode" | "film" | "gate" | "scan" | "ar" | "guides" | "sq" | "out" | "crop" | "style" | "dsf" | "cc" | "fps" | "lw" | "lens" | "focal" | "tstop" | "body" | "stock" | "glass" | "speed" | "project" | "title" | "dop" | "director" | "production" | "notes" | "unit" | "ver" | "layers", string>;
+export const DEFAULTS: State = { kind: "digital", cam: CAMERAS[0].id, mode: "", film: FILM[0].id, gate: "", scan: "4096", ar: "178", guides: "239,185", sq: "1", out: "desqueezed", crop: "5", style: "blueprint", dsf: "", cc: "", fps: "24", lw: "normal", lens: "", focal: "", tstop: "", body: "", stock: "", glass: "", speed: "", project: "", title: "", dop: "", director: "", production: "", notes: "", unit: "", ver: "1", layers: PRESETS.blueprint.layers };
 export const SCANS = [{ id: "2048", label: "2K" }, { id: "4096", label: "4K" }, { id: "6144", label: "6K" }];
 
 export function parseState(q: Record<string, string | string[] | undefined>, project = ""): State {
@@ -123,7 +126,7 @@ export type Spec = {
   /** recorded sensor px */ sensorH: number;
   lw: string; lens: { make: string; focal: string; tstop: string };
   /** film only: body, stock, ground glass, camera speed (fps) */ cine: { body: string; stock: string; glass: string; speed: number };
-  info: { project: string; title: string; dop: string; director: string; production: string; notes: string; unit: string }; layers: string;
+  info: { project: string; title: string; dop: string; director: string; production: string; notes: string; unit: string; ver: string }; layers: string;
 };
 const arLabel = (ar: number) => ASPECTS.find((a) => a.ar === ar)?.label ?? `${ar.toFixed(2)}:1`;
 
@@ -145,8 +148,8 @@ export function buildSpec(s: State): Spec {
   const guides = s.guides.split(",").map((id) => ASPECTS.find((a) => a.id === id)).filter((a): a is (typeof ASPECTS)[number] => !!a).map((a) => ({ ar: a.ar, label: a.label }));
   const fps = FPS.includes(+s.fps) ? +s.fps : 24;
   const delivery = DELIVERY.filter((d) => s.dsf.split(",").includes(d.id));
-  const { project, title, dop, director, production, notes, unit } = s;
-  return { W, H, sensorW, desq, mm, camera, mode, codec, film, squeeze: sq, ar, arLabel: ar ? arLabel(ar) : "Full sensor", guides, crop: Math.min(30, Math.max(0, Math.round(+s.crop) || 0)), style: (STYLES as readonly string[]).includes(s.style) ? s.style : "blueprint", cc: COLOR_CHARTS.some((c) => c.id === s.cc) ? s.cc : "", delivery, sensorH: H, fps, lw: LINES.some((l) => l.id === s.lw) ? s.lw : "normal", lens: { make: s.lens, focal: s.focal, tstop: s.tstop }, cine: { body: s.body, stock: s.stock, glass: s.glass, speed: +s.speed > 0 && +s.speed <= 1000 ? +s.speed : fps }, info: { project, title, dop, director, production, notes, unit }, layers: s.layers };
+  const { project, title, dop, director, production, notes, unit } = s, ver = versionLabel(s.ver);
+  return { W, H, sensorW, desq, mm, camera, mode, codec, film, squeeze: sq, ar, arLabel: ar ? arLabel(ar) : "Full sensor", guides, crop: Math.min(30, Math.max(0, Math.round(+s.crop) || 0)), style: (STYLES as readonly string[]).includes(s.style) ? s.style : "blueprint", cc: COLOR_CHARTS.some((c) => c.id === s.cc) ? s.cc : "", delivery, sensorH: H, fps, lw: LINES.some((l) => l.id === s.lw) ? s.lw : "normal", lens: { make: s.lens, focal: s.focal, tstop: s.tstop }, cine: { body: s.body, stock: s.stock, glass: s.glass, speed: +s.speed > 0 && +s.speed <= 1000 ? +s.speed : fps }, info: { project, title, dop, director, production, notes, unit, ver }, layers: s.layers };
 }
 export type { Camera, Mode };
 

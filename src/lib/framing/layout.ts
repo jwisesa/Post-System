@@ -105,7 +105,7 @@ export function chartLayout(spec: Spec) {
   if (x) blocks.push({ id: "title", col: 0, rows: rows([
     !!info.title && !!info.project && { v: info.project.toUpperCase(), drop: 3 },
     { v: info.title || info.project || "Framing chart", scale: 1.9, drop: 0 },
-    { v: spec.camera + (info.unit ? ` · ${info.unit}` : ""), scale: 1.15, drop: 0 },
+    { v: spec.camera + (info.unit ? ` · ${info.unit}` : "") + ` · ${info.ver}`, scale: 1.15, drop: 0 },
   ]) });
   if (spec.cc === "bars" || spec.cc === "both") blocks.push({ id: "bars", col: 0, chart: "bars", drop: 8 });
   if (x || i) blocks.push({ id: "image", col: 0, head: "IMAGE", rows: rows([

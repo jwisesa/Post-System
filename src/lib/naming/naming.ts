@@ -66,6 +66,13 @@ export const PRESETS: { name: string; make: () => Scheme }[] = [
   { name: "Audio mix", make: () => make(["project", ["type", "MIX"], "episode", "text", "fps", ["status", "WIP"], "version", "date"]) },
   { name: "Still / Poster", make: () => make(["project", ["type", "POSTER"], "text", "res", "version", "date", "initials"]) },
 ];
+/** "v001" from whatever was typed; empty means version 1. */
+export const versionLabel = (v: string, pad = 3) => `v${String(Number(v.replace(/\D/g, "").slice(0, 6) || "1")).padStart(pad, "0")}`;
+
+/** Export file name of a framing chart or checker board: Project_KIND_details_v001_YYYYMMDD. `today` is YYYY-MM-DD. */
+export const chartFileName = (project: string, kind: string, parts: string[], version: string, today: string) =>
+  [sanitize(project, "_") || "PROJECT", kind, ...parts.map((x) => sanitize(x, "_")), versionLabel(version), today.replace(/\D/g, "")].filter(Boolean).join("_");
+
 /** Suggested project code: initials of a multi-word name, else its first three letters. */
 export function projectCode(name: string): string {
   const words = name.normalize("NFKD").replace(/[^A-Za-z0-9 ]+/g, "").split(/\s+/).filter(Boolean);

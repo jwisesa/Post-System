@@ -1,3 +1,4 @@
+import { assetTabs, PageTabs } from "@/components/ui/page-tabs";
 import { LinkHub } from "@/components/links/LinkHub";
 import { can } from "@/lib/auth/permissions";
 import { listLinks } from "@/lib/links/service";
@@ -10,9 +11,10 @@ export default async function Links({ params }: { params: Promise<{ slug: string
   return (
     <div className="page space-y-6" data-w="narrow">
       <div className="page-head"><div>
-        <h1 className="page-title">Link penting</h1>
-        <p className="page-meta">Post drive, folder admin, Frame.io, dan link tetap lainnya. Untuk file yang punya versi, pakai Aset & dokumen.</p>
+        <h1 className="page-title">Aset & link</h1>
+        <p className="page-meta">Post drive, folder admin, Frame.io, dan link tetap lainnya, tanpa versi.</p>
       </div></div>
+      <PageTabs label="Aset & link" current={`/admin/p/${slug}/links`} tabs={assetTabs(`/admin/p/${slug}`)} />
       <LinkHub slug={slug} links={links} canEdit={can(role, "asset.edit")} />
     </div>
   );

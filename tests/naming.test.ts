@@ -1,4 +1,4 @@
-import { expect, it } from "vitest";
+import { describe, expect, it } from "vitest";
 import { buildName, pattern, PRESETS, projectCode, sanitize, type Scheme } from "@/lib/naming/naming";
 
 const scheme = (p: Partial<Scheme> = {}): Scheme => ({
@@ -24,4 +24,12 @@ it("presets are complete and usable; project code suggestion", () => {
   for (const p of PRESETS) expect(buildName(p.make(), "2026-12-04")).toContain("v001_20261204");
   expect(projectCode("Rumah di Kota")).toBe("RDK");
   expect(projectCode("Film")).toBe("FIL");
+});
+
+describe("chart file names", () => {
+  it("carries project, version and date", async () => {
+    const { chartFileName } = await import("@/lib/naming/naming");
+    expect(chartFileName("Film Uji", "FRAMING", ["ARRI ALEXA 35", "4608x3164"], "2", "2026-12-04")).toBe("Film-Uji_FRAMING_ARRI-ALEXA-35_4608x3164_v002_20261204");
+    expect(chartFileName("", "CHECKER", [], "", "2026-12-04")).toBe("PROJECT_CHECKER_v001_20261204");
+  });
 });

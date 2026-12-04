@@ -14,7 +14,7 @@ export function CheckerBoard({ c, fonts, svgRef }: { c: Checker; fonts: { mono: 
   const fs = Math.floor(Math.min(sy * 0.2, (sx * 0.8) / 3.1));
   const R = Math.min(grid.w / kx, grid.h) / 2, m = Math.round(Math.min(sy, H * 0.08));
   const corners = [[grid.x, grid.y, 1, 1], [grid.x + grid.w, grid.y, -1, 1], [grid.x, grid.y + grid.h, 1, -1], [grid.x + grid.w, grid.y + grid.h, -1, -1]];
-  const info = [c.project, c.camera, c.lens, c.focal && (/^[\d.\s–-]+$/.test(c.focal) ? `${c.focal} mm` : c.focal), `${c.sensorW} × ${H}${c.squeeze !== 1 ? ` · ${c.squeeze}x ${c.desq ? "desqueezed " + W + " × " + H : "squeezed"}` : ""}`, `kotak ${sx} × ${sy} px${c.mm ? ` = ${c.mm.toFixed(1)} mm (papan ${c.board} mm)` : ""}`].filter(Boolean).join("  ·  ");
+  const info = [c.project, c.ver, c.camera, c.lens, c.focal && (/^[\d.\s–-]+$/.test(c.focal) ? `${c.focal} mm` : c.focal), `${c.sensorW} × ${H}${c.squeeze !== 1 ? ` · ${c.squeeze}x ${c.desq ? "desqueezed " + W + " × " + H : "squeezed"}` : ""}`, `kotak ${sx} × ${sy} px = ${c.size}`, `cetak ${Math.round(c.board)} × ${Math.round(c.boardH)} mm`].filter(Boolean).join("  ·  ");
   const infoSize = Math.min(Math.floor(bar * 0.55), Math.floor((W * 0.98) / (info.length * 0.62)));
   return (
     <svg ref={svgRef} xmlns="http://www.w3.org/2000/svg" viewBox={`0 0 ${W} ${H}`} width={W} height={H} role="img" aria-label={`Checker board ${W} × ${H}, kotak ${sx} × ${sy} px`} style={{ display: "block", width: "100%", height: "100%" }}>

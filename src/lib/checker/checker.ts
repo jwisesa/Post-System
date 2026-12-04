@@ -2,11 +2,12 @@
  *  squares are whole pixels, and square in the desqueezed picture. */
 import { CAMERAS } from "@/lib/framing/cameras";
 import { SQUEEZES, stripCtl, type Rect } from "@/lib/framing/frame";
+import { chartFileName, versionLabel } from "@/lib/naming/naming";
 
 export const COLORS = [{ id: "bw", label: "Hitam / putih" }, { id: "green", label: "Hijau / hitam" }, { id: "blue", label: "Biru / hitam" }];
 export const CONTRASTS = ["100", "75", "50", "25"];
 export const LAYERS = { x: "Silang tengah", o: "Lingkaran", m: "Penanda sudut", k: "Koordinat kotak", i: "Strip info" } as const;
-export const DEFAULTS = { cam: CAMERAS[0].id, mode: "", cw: "3840", ch: "2160", sq: "1", out: "desqueezed", by: "count", count: "12", px: "200", edge: "fill", color: "bw", contrast: "100", layers: "xomi", project: "", lens: "", focal: "", board: "" };
+export const DEFAULTS = { cam: CAMERAS[0].id, mode: "", cw: "3840", ch: "2160", sq: "1", out: "desqueezed", by: "count", count: "12", px: "200", edge: "fill", color: "bw", contrast: "100", layers: "xomi", project: "", lens: "", focal: "", board: "", cell: "50", ver: "1" };
 export type CState = typeof DEFAULTS;
 
 export function parseChecker(q: Record<string, string | string[] | undefined>, project = ""): CState {
@@ -23,6 +24,7 @@ export function serializeChecker(s: CState, project = "") {
 const clamp = (v: string, lo: number, hi: number, d: number) => (Number.isFinite(+v) && v.trim() ? Math.min(hi, Math.max(lo, Math.round(+v))) : d);
 const even = (n: number) => Math.round(n / 2) * 2;
 export const MIN_SQUARE = 32;
+export const fileNameOf = (c: { project: string; ver: string; W: number; H: number; sx: number; sy: number }, today: string) => chartFileName(c.project, "CHECKER", [`${c.W}x${c.H}`, `${c.sx}x${c.sy}px`], c.ver, today);
 
 /** Whole-pixel square. When the output stays squeezed the pixel cell is sx:sy = 1:squeeze, snapped to the exact integer ratio. */
 export function squarePx(want: number, squeeze: number) {
@@ -57,14 +59,17 @@ export function buildChecker(s: CState) {
   const cx = Math.floor(W / 2), cy = Math.floor(H / 2), whole = s.edge === "whole";
   const cols = axis(W, cx, sx, 0, W, whole), rows = axis(H, cy, sy, bar, H - bar, whole);
   const grid: Rect = cols.length && rows.length ? { x: cols[0].a, y: rows[0].a, w: cols[cols.length - 1].b - cols[0].a, h: rows[rows.length - 1].b - rows[0].a } : { x: 0, y: 0, w: 0, h: 0 };
-  /** printed board width in mm, measured across the desqueezed picture */
-  const board = +s.board > 0 && +s.board <= 100000 ? +s.board : 0;
-  const mm = board ? (sy * board) / (desq || squeeze === 1 ? W : W * squeeze) : 0;
+  /** Physical print size, measured across the desqueezed picture. A board width wins; otherwise the wanted square size (default 50 mm) sets it. */
+  const across = desq || squeeze === 1 ? W : W * squeeze;
+  const given = +s.board > 0 && +s.board <= 100000 ? +s.board : 0;
+  const mm = given ? (sy * given) / across : +s.cell > 0 && +s.cell <= 2000 ? +s.cell : 50;
+  const board = given || (mm * across) / sy, boardH = (mm * H) / sy;
+  const size = `${+mm.toFixed(1)} mm (${+(mm / 10).toFixed(2)} cm)`;
   const camera = custom ? "Custom" : `${cam.brand} ${cam.name} · ${mode.label}`;
   const k = (CONTRASTS.includes(s.contrast) ? +s.contrast : 100) / 100;
   const hex = (r: number, g: number, b: number) => "#" + [r, g, b].map((v) => Math.round(127.5 + (v - 127.5) * k).toString(16).padStart(2, "0")).join("");
   const light = s.color === "green" ? hex(0, 255, 0) : s.color === "blue" ? hex(0, 110, 255) : hex(255, 255, 255), dark = hex(0, 0, 0);
-  return { W, H, sensorW, squeeze, desq, bar, sx, sy, cx, cy, cols, rows, grid, mm, board, camera, light, dark, layers: s.layers, project: s.project, lens: s.lens, focal: s.focal };
+  return { W, H, sensorW, squeeze, desq, bar, sx, sy, cx, cy, cols, rows, grid, mm, board, boardH, size, camera, light, dark, layers: s.layers, project: s.project, lens: s.lens, focal: s.focal, ver: versionLabel(s.ver) };
 }
 export type Checker = ReturnType<typeof buildChecker>;
 /** A, B, ... Z, AA, AB ... */

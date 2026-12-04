@@ -5,8 +5,9 @@ import { useEffect, useMemo, useReducer, useRef, useState } from "react";
 import { Popover } from "@/components/ui/popover";
 import { Section } from "@/components/ui/section";
 import { CAMERAS, FILM } from "@/lib/framing/cameras";
-import { ASPECTS, buildSpec, COLOR_CHARTS, DELIVERY, filmStats, FPS, LAYERS, LINES, parseState, PRESETS, reduce, resLabel, SCANS, serialize, SQUEEZES, type State } from "@/lib/framing/frame";
+import { ASPECTS, buildSpec, COLOR_CHARTS, DELIVERY, filmStats, FPS, LAYERS, LINES, parseState, PRESETS, reduce, resLabel, SCANS, serialize, SQUEEZES, type State, fileNameOf } from "@/lib/framing/frame";
 import { FramingChart } from "./FramingChart";
+import { today } from "@/lib/schedule/dates";
 import { chartFonts } from "./fonts";
 import { downloadPng, svgString } from "./export";
 import { chartLayout } from "@/lib/framing/layout";
@@ -50,7 +51,7 @@ export function FramingTool({ slug, project, initial, charts: initialCharts, ope
   const toggleG = (id: string) => dispatch({ t: "list", key: "guides", id, layer: "g" });
   const toggleD = (id: string) => dispatch({ t: "list", key: "dsf", id, layer: "d" });
   const mode = cam.modes.find((m) => m.id === (s.mode || cam.modes[0].id)) ?? cam.modes[0];
-  const name = `framing-${spec.camera}-${spec.W}x${spec.H}`.replace(/\W+/g, "-").toLowerCase();
+  const name = fileNameOf(spec, today());
 
   async function png() {
     if (!ref.current) return; setBusy(true); setErr("");
@@ -83,6 +84,10 @@ export function FramingTool({ slug, project, initial, charts: initialCharts, ope
         {omitted.length > 0 && <p className="muted text-xs">Tidak muat di chart (matikan layer lain atau kurangi isian): {omitted.join(", ")}.</p>}
         <div className="fc-stage"><FramingChart spec={spec} fonts={chartFonts} svgRef={ref} fill /></div>
         <p className="muted fc-cap tabular-nums">{spec.camera} · {spec.mode} · {spec.W}×{spec.H} · bingkai {spec.arLabel}</p>
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs">
+          <label className="flex items-center gap-1.5"><span className="muted">Versi</span><input type="number" min={1} max={999999} className="!w-20" value={s.ver} onChange={(e) => set({ ver: e.target.value })} /></label>
+          <span className="muted min-w-0 [overflow-wrap:anywhere]">Nama file: <span className="num">{name}</span></span>
+        </div>
       </div>
       <div className="fc-controls space-y-2">
         <Section id="kamera" title="Kamera" digest={spec.camera}>
