@@ -172,6 +172,7 @@ export async function getTechSpec(db: Db, projectId: string) {
 export async function updateTechSpec(db: Db, userId: string, projectId: string, input: Record<string, unknown>, reason = "") {
   await requireRole(db, userId, projectId, "tech.edit");
   const next = parseTechSpec(input);
+  for (const k of Object.keys(next)) next[k] = pgSafe(next[k]);
   return db.transaction(async (tx) => {
     const [row] = await tx.select().from(techSpecs).where(eq(techSpecs.projectId, projectId));
     const prev = row?.data ?? {};

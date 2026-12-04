@@ -9,6 +9,7 @@ export function CheckerBoard({ c, fonts, svgRef }: { c: Checker; fonts: { mono: 
   const lw = Math.max(2, Math.round(H / 720));
   let dark = "";
   for (const r of rows) for (const q of cols) if ((q.n + r.n) & 1) dark += `M${q.a} ${r.a}H${q.b}V${r.b}H${q.a}Z`;
+  const full = <T extends { a: number; b: number }>(list: T[], step: number) => list.filter((x) => x.b - x.a === step); // labels count whole squares only, so the first is A1
   const labels = on("k") && sy >= 48 && cols.length * rows.length <= 3000;
   const fs = Math.floor(Math.min(sy * 0.2, (sx * 0.8) / 3.1));
   const R = Math.min(grid.w / kx, grid.h) / 2, m = Math.round(Math.min(sy, H * 0.08));
@@ -21,7 +22,7 @@ export function CheckerBoard({ c, fonts, svgRef }: { c: Checker; fonts: { mono: 
       <rect x={grid.x} y={grid.y} width={grid.w} height={grid.h} fill={c.light} shapeRendering="crispEdges" />
       <path d={dark} fill={c.dark} shapeRendering="crispEdges" />
       {labels && fs >= 8 && <g fontFamily={fonts.mono} fontSize={fs} textAnchor="middle">
-        {rows.map((r, j) => cols.map((q, i) => (q.b - q.a === sx && r.b - r.a === sy ? <text key={`${i}.${j}`} x={q.a + sx / 2} y={Math.round(r.a + sy * 0.82)} fill={(q.n + r.n) & 1 ? c.light : c.dark}>{colName(i)}{j + 1}</text> : null)))}
+        {full(rows, sy).map((r, j) => full(cols, sx).map((q, i) => <text key={`${i}.${j}`} x={q.a + sx / 2} y={Math.round(r.a + sy * 0.82)} fill={(q.n + r.n) & 1 ? c.light : c.dark}>{colName(i)}{j + 1}</text>))}
       </g>}
       {on("o") && <g fill="none" stroke={MARK} strokeWidth={lw}>{[0.25, 0.5, 1].map((k) => <ellipse key={k} cx={cx} cy={cy} rx={(R * k - lw) * kx} ry={R * k - lw} />)}</g>}
       {on("m") && <g fill="none" stroke={MARK} strokeWidth={lw * 2}>{corners.map(([x, y, dx, dy], i) => (

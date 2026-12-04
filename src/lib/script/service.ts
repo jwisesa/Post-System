@@ -359,7 +359,7 @@ export async function changeTagKind(db: Db, userId: string, projectId: string, s
     const into = row.postTags.find((t) => t.kind === kind);
     const excerpt = pgSafe([...new Set([into?.excerpt, old.excerpt].filter(Boolean))].join(" … ").slice(0, 500));
     const keyword = into?.keyword ?? old.keyword;
-    const next: PostTag = { kind, note: pgSafe(input.note.trim().slice(0, 200)) || into?.note || "", auto: false, itemId, ...(keyword ? { keyword } : {}), ...(excerpt ? { excerpt } : {}) };
+    const next: PostTag = { kind, note: pgSafe(input.note.trim().slice(0, 200)), auto: false, itemId, ...(keyword ? { keyword } : {}), ...(excerpt ? { excerpt } : {}) };
     await tx.update(scriptScenes).set({ postTags: [...row.postTags.filter((t) => t.kind !== kind && t.kind !== from), next] }).where(eq(scriptScenes.id, sceneId));
     await record(tx, { projectId, userId, entity: "script_scene", entityId: sceneId, action: "update", summary: `Adegan ${row.number}: tag ${kindDef(await getKinds(tx, projectId), from).label} diubah menjadi ${label}`, before: { kind: from, itemId: old.itemId ?? null }, after: { kind, itemId } });
   });

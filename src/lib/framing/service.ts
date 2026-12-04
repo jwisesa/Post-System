@@ -8,8 +8,8 @@ import { DEFAULTS, parseState } from "./frame";
 export const MAX_CHARTS = 50;
 const KEYS = new Set(Object.keys(DEFAULTS));
 const uuid = z.string().uuid();
-/** Untrusted state: a flat string map with only known keys, at most 4 KB serialised. */
-const stateSchema = z.record(z.string(), z.string()).refine((o) => Object.keys(o).every((k) => KEYS.has(k)), "kunci tidak dikenal").refine((o) => JSON.stringify(o).length <= 4096, "terlalu besar");
+/** Untrusted state: a flat string map with only known keys, at most 8 KB serialised. */
+const stateSchema = z.record(z.string(), z.string()).refine((o) => Object.keys(o).every((k) => KEYS.has(k)), "kunci tidak dikenal").refine((o) => JSON.stringify(o).length <= 8192, "terlalu besar");
 
 /** Validates and normalises to a full State minus `project` (the project name always comes from the project itself). */
 export function cleanState(input: unknown): Record<string, string> {
