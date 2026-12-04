@@ -781,3 +781,53 @@ export const framingCharts = ps.table(
   },
   (t) => [uniqueIndex("framing_charts_name_uq").on(t.projectId, sql`lower(${t.name})`)],
 );
+
+// ---------- link hub, handover to the offline editor, naming schemes ----------
+
+/** Project links (post drive, admin folders, frame.io). No versions. `shareable` gates view-only links. */
+export const projectLinks = ps.table(
+  "project_links",
+  {
+    id: id(),
+    projectId: projectRef(),
+    title: text("title").notNull(),
+    url: text("url").notNull(),
+    category: text("category").notNull().default(""),
+    note: text("note").notNull().default(""),
+    pinned: boolean("pinned").notNull().default(false),
+    shareable: boolean("shareable").notNull().default(false),
+    sortOrder: integer("sort_order").notNull().default(0),
+    createdBy: uuid("created_by").references(() => users.id),
+    createdAt: createdAt(),
+  },
+  (t) => [index("project_links_project_idx").on(t.projectId)],
+);
+
+/** Documents handed to the offline editor. Never on view-only pages. */
+export const handoverItems = ps.table(
+  "handover_items",
+  {
+    id: id(),
+    projectId: projectRef(),
+    name: text("name").notNull(),
+    status: text("status").$type<"missing" | "requested" | "received" | "skipped">().notNull().default("missing"),
+    pic: text("pic").notNull().default(""),
+    note: text("note").notNull().default(""),
+    url: text("url").notNull().default(""),
+    createdAt: createdAt(),
+    sortOrder: integer("sort_order").notNull().default(0),
+  },
+  (t) => [uniqueIndex("handover_items_name_uq").on(t.projectId, sql`lower(${t.name})`)],
+);
+
+export const namingSchemes = ps.table(
+  "naming_schemes",
+  {
+    id: id(),
+    projectId: projectRef(),
+    name: text("name").notNull(),
+    def: jsonb("def").$type<import("@/lib/naming/naming").Scheme>().notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [uniqueIndex("naming_schemes_name_uq").on(t.projectId, sql`lower(${t.name})`)],
+);

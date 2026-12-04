@@ -13,6 +13,8 @@ import { DriveCard } from "@/components/today/DriveCard";
 import { canUseDriveTracker, getDriveSummary, listDriveTrackerProjects } from "@/lib/drive-tracker/service";
 import { getToday } from "@/lib/today/service";
 import { listActivity } from "@/lib/services";
+import { listLinks } from "@/lib/links/service";
+import { QuickLinks } from "@/components/links/LinkList";
 
 export default async function Overview({ params, searchParams }: { params: Promise<{ slug: string }>; searchParams: Promise<{ error?: string }> }) {
   const { slug } = await params;
@@ -21,13 +23,14 @@ export default async function Overview({ params, searchParams }: { params: Promi
   const today = todayWib();
   const edit = can(role, "project.edit");
   const dt = canUseDriveTracker(user.email);
-  const [data, recent, findings, drives, dtOptions, dueInvoices] = await Promise.all([
+  const [data, recent, findings, drives, dtOptions, dueInvoices, links] = await Promise.all([
     getToday(db, project.id, today, { includeInternal: true, feedback: true }),
     listActivity(db, project.id, 6, { hideBudget: true }),
     getChecks(db, project.id, slug, today),
     dt ? getDriveSummary(db, project.driveTrackerProjectId) : Promise.resolve(null),
     edit && dt ? listDriveTrackerProjects(db, user.email) : Promise.resolve([]),
     can(role, "budget.view") ? listDueInvoices(db, user.id, project.id, today) : Promise.resolve([]),
+    listLinks(db, project.id),
   ]);
   const base = `/admin/p/${slug}`;
   const followUp = data.followUp.slice(0, 4);
@@ -39,6 +42,7 @@ export default async function Overview({ params, searchParams }: { params: Promi
         <DeliverablesMeter data={data} href={`${base}/deliverables`} />
       </div>
       <ErrorBanner message={error} />
+      <QuickLinks links={links} href={`${base}/links`} canEdit={can(role, "asset.edit")} />
       <TodayBoard
         below={findings.length > 0 ? (
         <section>

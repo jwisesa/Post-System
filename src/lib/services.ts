@@ -429,6 +429,7 @@ export async function getViewerData(db: Db, token: string) {
     deliverables,
     feedback,
     checks,
+    links: has.has("links") ? await (await import("./links/service")).listShareableLinks(db, sc.project.id) : [],
     // Follow-up is an internal working list (with PIC contact details); viewers never get it.
     today: has.has("today") ? { ...(await getToday(db, sc.project.id, today(), { includeInternal: false, hidden: sc.hidden })), followUp: [], feedback: [], signoffs: [] } : NO_TODAY,
   };

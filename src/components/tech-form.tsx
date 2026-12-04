@@ -48,7 +48,7 @@ export function TechForm({ slug, spec, history }: { slug: string; spec: TechSpec
   }, []);
 
   return (
-    <form action={updateTechSpecAction} className="space-y-4 pb-32 md:pb-24">
+    <form action={updateTechSpecAction} className="space-y-4">
       <input type="hidden" name="slug" value={slug} />
       {/* hidden fields (other media, unused cameras) keep their stored values */}
       {TECH_FIELDS.filter((f) => !visible(f) && values[f.key]).map((f) => <input key={f.key} type="hidden" name={f.key} value={values[f.key]} />)}

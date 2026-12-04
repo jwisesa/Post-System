@@ -13,6 +13,7 @@ const KINDS: Record<string, string> = {
   budget_vendor: "Anggaran", budget_scope: "Anggaran", budget_scenario: "Anggaran",
   schedule: "Jadwal", schedule_item: "Jadwal", track: "Jadwal", dependency: "Jadwal",
   deliverable: "Deliverables", attachment: "Aset", comment: "Komentar", tech_spec: "Technical Page", team_contact: "Tim", team_group: "Tim", member: "Akses", share_link: "Akses", project: "Project",
+  project_link: "Link", handover: "Technical Page", naming_scheme: "Technical Page",
 };
 
 /** Field-level "old → new" lines for update entries. */

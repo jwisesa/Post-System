@@ -5,7 +5,7 @@ import { usePathname } from "next/navigation";
 import { Icon } from "./icons";
 
 const PAGES: Record<string, string> = {
-  timeline: "Timeline", deliverables: "Deliverables", budget: "Anggaran & vendor", assets: "Aset & dokumen", technical: "Technical Page",
+  timeline: "Timeline", deliverables: "Deliverables", budget: "Anggaran & vendor", assets: "Aset & dokumen", links: "Link penting", technical: "Technical Page",
   checks: "Pemeriksaan", edl: "Tool EDL", framing: "Framing Chart", checkerboard: "Checker Board", script: "Naskah", team: "Tim", access: "Akses", report: "Laporan", activity: "Change log",
 };
 const SUB: Record<string, string> = { scope: "Scope", compare: "Bandingkan", print: "Cetak", markers: "Penanda", export: "Export", upload: "Unggah", panduan: "Panduan" };

@@ -2,15 +2,8 @@ import { and, asc, desc, eq, inArray } from "drizzle-orm";
 import type { Db } from "@/db/client";
 import { attachments, attachmentVersions, comments, deliverables, scheduleItems, users, type AttachmentKind, type TargetType, type VersionStatus } from "@/db/schema";
 import { InputError, getRole, record, requireRole, type Tx } from "../services";
+import { cleanUrl } from "../url";
 import { KINDS, VERSION_STATUSES, versionStatus } from "./catalog";
-
-function cleanUrl(input: string): string {
-  const url = input.trim();
-  let parsed: URL;
-  try { parsed = new URL(url); } catch { throw new InputError("Link tidak valid. Tempel alamat lengkap, mis. https://drive.google.com/..."); }
-  if (parsed.protocol !== "https:" && parsed.protocol !== "http:") throw new InputError("Link harus diawali http:// atau https://.");
-  return url;
-}
 
 /** Confirms the target exists in this project and returns a name for the change log. */
 async function targetName(tx: Tx | Db, projectId: string, targetType: string, targetId: string): Promise<string> {
