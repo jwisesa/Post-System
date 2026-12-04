@@ -116,8 +116,9 @@ export async function getToday(db: Db, projectId: string, today: string, opts: {
     milestones: inWeek.filter((i) => i.parentId).map(brief),
   };
 
-  // Unfinished phases with their countdown: overdue, then running (nearest end first), then upcoming (nearest start first).
-  const rank = { late: 0, running: 1, upcoming: 2 };
+  // Unfinished phases with their countdown: running (nearest end first), then upcoming (nearest start first), then overdue.
+  // Overdue goes last because the "Terlambat" card already lists it; the countdown must not be crowded out.
+  const rank = { running: 0, upcoming: 1, late: 2 };
   const phases = items
     .flatMap((i) => { const c = i.parentId ? null : countdown(today, i); return c ? [{ ...brief(i), ...c }] : []; })
     .sort((a, b) => rank[a.state] - rank[b.state] || (a.state === "upcoming" ? a.start.localeCompare(b.start) : a.due.localeCompare(b.due)));
