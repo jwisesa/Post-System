@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useOptimistic, useRef, useState, useTransition } from "react";
 import { linkItems, moveItems, patchItems, quickStatus, removeItems, setCascade, unlinkItems } from "@/app/admin/timeline-client-actions";
 import type { Attachment, Comment } from "@/lib/assets/service";
-import { addDays, diffDays, fmtDate, fmtRange } from "@/lib/schedule/dates";
+import { addDays, diffDays, fmtDate, fmtRange, countdown } from "@/lib/schedule/dates";
 import type { DateMove, Schedule, VersionRow } from "@/lib/schedule/service";
 import type { TemplateRow } from "@/lib/schedule/template-service";
 import { computeMoves, wouldCycle, type Target } from "@/lib/schedule/shift";
@@ -935,6 +935,7 @@ export function TimelineBoard({ schedule, mode, slug, today, contacts, groups = 
     const children = kids.get(item.id) ?? [];
     const folded = collapsed.has(item.id);
     const selected = sel.has(item.id);
+    const cd = milestone ? null : countdown(today, { startDate: p.start, dueDate: p.due, status: item.status });
     return (
       <div key={item.id} data-ph={ph(item.id)} data-conflict={conflictIds.has(item.id) || undefined} className="tl-row flex" style={{ top }}>
         <div className={`tl-label @container sticky left-0 z-20 flex shrink-0 items-center gap-2 px-2 ${milestone ? "pl-9" : ""}`} data-selected={selected || undefined} style={{ width: labelW }}>
@@ -958,7 +959,9 @@ export function TimelineBoard({ schedule, mode, slug, today, contacts, groups = 
           )}
           <span className={`shrink-0 text-right text-xs tabular-nums ${late ? "font-medium text-danger" : "text-muted"}`} title={milestone ? (late ? "Terlambat" : undefined) : `${fmtRange(p.start, p.due)} · ${durationLabel(cal, p.start, p.due, item.workHours)}${late ? " · terlambat" : ""}`}>
             <span className="@max-[320px]:hidden">{fmtDate(p.due).replace(/ \d{4}$/, "")}</span>
-            {!milestone && <span className="ml-1.5 inline-block min-w-9 text-muted @max-[380px]:hidden">{workDays(cal, p.start, p.due)} hk<span className="@max-[440px]:hidden">{item.workHours ? ` · ${item.workHours} j` : ""}</span></span>}
+            {/* unfinished phases show their countdown here; work days stay in the tooltip */}
+            {cd ? <span className="ml-1.5 inline-block @max-[380px]:hidden" title={`${cd.label} · ${durationLabel(cal, p.start, p.due, item.workHours)}`}>{cd.label.replace(" hari", " hr")}</span>
+              : !milestone && <span className="ml-1.5 inline-block min-w-9 text-muted @max-[380px]:hidden">{workDays(cal, p.start, p.due)} hk<span className="@max-[440px]:hidden">{item.workHours ? ` · ${item.workHours} j` : ""}</span></span>}
             {slip(item, cal) && <span className="ml-1 text-warn @max-[440px]:hidden">{slip(item, cal)}</span>}
           </span>
         </div>

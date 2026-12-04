@@ -347,6 +347,24 @@ async function changeTag(db: Db, userId: string, projectId: string, sceneId: str
 export const confirmTag = (db: Db, userId: string, projectId: string, sceneId: string, kind: string) => changeTag(db, userId, projectId, sceneId, kind, "confirm");
 export const removeTag = (db: Db, userId: string, projectId: string, sceneId: string, kind: string) => changeTag(db, userId, projectId, sceneId, kind, "remove");
 
+/** Moves a scene's tag to another kind, keeping its excerpt and keyword (confirmed). A tag already on the target kind absorbs it. */
+export async function changeTagKind(db: Db, userId: string, projectId: string, sceneId: string, from: string, input: { kind: string; note: string; itemId: string | null }) {
+  await requireRole(db, userId, projectId, "script.edit");
+  const { key: kind, label } = await resolveKind(db, projectId, input.kind);
+  const itemId = await resolvePhase(db, projectId, kind, input.itemId);
+  await db.transaction(async (tx) => {
+    const [row] = await loadScenes(tx, projectId, [sceneId]);
+    const old = row.postTags.find((t) => t.kind === from);
+    if (!old || kind === from) throw new InputError("Tag tidak ditemukan.");
+    const into = row.postTags.find((t) => t.kind === kind);
+    const excerpt = pgSafe([...new Set([into?.excerpt, old.excerpt].filter(Boolean))].join(" … ").slice(0, 500));
+    const keyword = into?.keyword ?? old.keyword;
+    const next: PostTag = { kind, note: pgSafe(input.note.trim().slice(0, 200)) || into?.note || "", auto: false, itemId, ...(keyword ? { keyword } : {}), ...(excerpt ? { excerpt } : {}) };
+    await tx.update(scriptScenes).set({ postTags: [...row.postTags.filter((t) => t.kind !== kind && t.kind !== from), next] }).where(eq(scriptScenes.id, sceneId));
+    await record(tx, { projectId, userId, entity: "script_scene", entityId: sceneId, action: "update", summary: `Adegan ${row.number}: tag ${kindDef(await getKinds(tx, projectId), from).label} diubah menjadi ${label}`, before: { kind: from, itemId: old.itemId ?? null }, after: { kind, itemId } });
+  });
+}
+
 /** Tag from a text selection in the reader: adds the selection to the scene's tag of that kind (excerpts are joined with " … "), confirmed. */
 export async function addTagFromSelection(db: Db, userId: string, projectId: string, sceneId: string, kindIn: string, excerptIn: string, note = "", itemId?: string | null) {
   await requireRole(db, userId, projectId, "script.edit");

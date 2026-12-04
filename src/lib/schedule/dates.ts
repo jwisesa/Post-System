@@ -13,3 +13,12 @@ export const today = () => new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Ja
 const short = new Intl.DateTimeFormat("id-ID", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
 export const fmtDate = (d: string) => short.format(ms(d));
 export const fmtRange = (start: string, due: string) => (start === due ? fmtDate(start) : `${fmtDate(start)} – ${fmtDate(due)}`);
+
+/** Countdown of a phase (a span from start to due). `p` is the elapsed share of its calendar days, 0..1. Null once done. */
+export function countdown(now: string, i: { startDate: string; dueDate: string; status: string }) {
+  if (i.status === "done") return null;
+  if (now > i.dueDate) { const n = diffDays(i.dueDate, now); return { state: "late" as const, days: n, label: `lewat ${n} hari`, p: 1 }; }
+  if (now < i.startDate) { const n = diffDays(now, i.startDate); return { state: "upcoming" as const, days: n, label: `mulai ${n} hari lagi`, p: 0 }; }
+  const n = diffDays(now, i.dueDate);
+  return { state: "running" as const, days: n, label: n ? `sisa ${n} hari` : "berakhir hari ini", p: (diffDays(i.startDate, now) + 1) / (diffDays(i.startDate, i.dueDate) + 1) };
+}

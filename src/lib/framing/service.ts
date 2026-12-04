@@ -17,6 +17,7 @@ export function cleanState(input: unknown): Record<string, string> {
   if (!r.success) throw new InputError("Data chart tidak valid.");
   const st: Record<string, string> = { ...parseState(r.data) };
   delete st.project;
+  for (const k of Object.keys(st)) st[k] = pgSafe(st[k]);
   return st;
 }
 const cleanName = (n: unknown) => {

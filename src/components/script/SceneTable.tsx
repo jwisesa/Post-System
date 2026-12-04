@@ -130,7 +130,7 @@ function SceneDrawer({ slug, scene, scriptTitle, phases, canEdit, onClose, hasTe
   const phaseName = (id?: string | null) => { const p = phases.find((x) => x.id === id); return p && phaseLabel(p); };
   const retag = (t: PostTag, itemId: string | null) => act(setSceneTags(slug, [scene.id], { kind: t.kind, note: t.note, itemId }), `Tag ${of(t.kind).label} disimpan.`);
   return (
-    <Drawer title={`Adegan ${scene.number}`} crumb={scriptTitle} onClose={onClose} bodyKey={tab}
+    <Drawer resizable={{ storageKey: "ps.script.drawer-w", width: 640 }} title={`Adegan ${scene.number}`} crumb={scriptTitle} onClose={onClose} bodyKey={tab}
       head={<>
         <p className="num text-sm text-ink-2">{scene.heading} · Hal. {fmtPage(scene.pageStart)}–{fmtPage(scene.pageEnd)} · ~{fmtDuration(scene.estSeconds)}{scene.characters.length > 0 && ` · ${scene.characters.map((c) => c.name).join(", ")}`}</p>
         <div className="flex flex-wrap items-center gap-2">
@@ -152,7 +152,7 @@ function SceneDrawer({ slug, scene, scriptTitle, phases, canEdit, onClose, hasTe
             ))}
           </div>
         )}
-        <SceneReader key={scene.id} slug={slug} scene={scene} canEdit={canEdit} hasText={hasText} q={search.q} focusBlock={focusBlock} texts={texts} nextId={nextId} />
+        <SceneReader key={scene.id} phases={phases} slug={slug} scene={scene} canEdit={canEdit} hasText={hasText} q={search.q} focusBlock={focusBlock} texts={texts} nextId={nextId} />
       </> : <>
       <section className="space-y-2 text-sm">
         <h3>Tag post</h3>

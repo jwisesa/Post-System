@@ -6,9 +6,9 @@ import { Icon } from "./icons";
 
 const PAGES: Record<string, string> = {
   timeline: "Timeline", deliverables: "Deliverables", budget: "Anggaran & vendor", assets: "Aset & dokumen", technical: "Technical Page",
-  checks: "Pemeriksaan", edl: "Tool EDL", framing: "Framing Chart", script: "Naskah", team: "Tim", access: "Akses", report: "Laporan", activity: "Change log",
+  checks: "Pemeriksaan", edl: "Tool EDL", framing: "Framing Chart", checkerboard: "Checker Board", script: "Naskah", team: "Tim", access: "Akses", report: "Laporan", activity: "Change log",
 };
-const SUB: Record<string, string> = { scope: "Scope", compare: "Bandingkan", print: "Cetak", markers: "Penanda", export: "Export", upload: "Unggah" };
+const SUB: Record<string, string> = { scope: "Scope", compare: "Bandingkan", print: "Cetak", markers: "Penanda", export: "Export", upload: "Unggah", panduan: "Panduan" };
 
 /** Crumb bar derived from the URL: no per-page wiring, works with server components. */
 export function Topbar({ slug, projectName, children }: { slug: string; projectName: string; children: React.ReactNode }) {

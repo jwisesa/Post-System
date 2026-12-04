@@ -5,7 +5,7 @@ import { useState } from "react";
 import { addItemAction, addTrackAction, deleteItemAction, deleteTrackAction, rebaselineAction, setStatusAction, updateItemAction } from "@/app/admin/schedule-actions";
 import { LINK_LABELS } from "@/lib/assets/catalog";
 import type { Attachment, Comment } from "@/lib/assets/service";
-import { addDays, fmtDate, fmtRange } from "@/lib/schedule/dates";
+import { addDays, fmtDate, fmtRange, countdown } from "@/lib/schedule/dates";
 import { trackLabels } from "@/lib/schedule/track-names";
 import type { Dep } from "@/lib/schedule/shift";
 import { MILESTONE_NAME_OPTIONS, PHASE_COLORS, PHASE_NAME_OPTIONS, STATUSES, statusLabel, TRACK_NAME_OPTIONS, TRACK_TEMPLATES } from "@/lib/schedule/templates";
@@ -429,6 +429,7 @@ export function AgendaList({ tracks, today, onOpen, ph, cal }: { tracks: Track[]
                   </span>
                   <span className="shrink-0 text-right text-xs">
                     <span className={isLate(i, today) ? "text-danger" : "font-semibold text-ink-2"}>{fmtDate(i.dueDate).replace(/ \d{4}$/, "")}</span>
+                    {!i.parentId && countdown(today, i) && <span className={`block ${isLate(i, today) ? "text-danger" : "text-ink-2"}`}>{countdown(today, i)!.label}</span>}
                     {slip(i, cal) && <span className="block text-warn">{slip(i, cal)}</span>}
                   </span>
                 </button>

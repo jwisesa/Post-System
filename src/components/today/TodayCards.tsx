@@ -105,6 +105,31 @@ function WeekStrip({ week, today }: { week: TodayData["week"]; today: string }) 
   );
 }
 
+const PHASE_CAP = 6;
+
+/** Unfinished phases: countdown plus a thin bar of elapsed time. */
+function PhaseList({ phases, base }: { phases: TodayData["phases"]; base?: string }) {
+  const rest = phases.length - PHASE_CAP;
+  return (
+    <section>
+      <ListHead title="Fase" count={phases.length} href={base ? `${base}/timeline` : undefined} link="Timeline" />
+      <ul className="phase-list">
+        {phases.slice(0, PHASE_CAP).map((f) => (
+          <li key={f.id} data-ph={f.ph} data-state={f.state}>
+            <div className="phase-top">
+              <span className="due-name"><span aria-hidden className="ph-mark mr-1.5" /><NameLink href={itemHref(base, f.id)}>{f.name}</NameLink> <span className="due-ctx">· {f.track}</span></span>
+              <span className="phase-count">{f.label}</span>
+            </div>
+            <div className="phase-bar" role="progressbar" aria-label={`Waktu berjalan ${f.name}`} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(f.p * 100)}><span style={{ width: `${f.p * 100}%` }} /></div>
+            <span className="text-xs text-ink-2">{fmtRange(f.start, f.due)}</span>
+          </li>
+        ))}
+      </ul>
+      {rest > 0 && <p className="mt-1 px-1 text-[13px] text-ink-2">{base ? <Link href={`${base}/timeline`} className="font-semibold underline underline-offset-2">+{rest} fase lainnya, lihat Timeline</Link> : `+${rest} fase lainnya`}</p>}
+    </section>
+  );
+}
+
 /** Open feedback points still to be cross-checked: top 5, grouped by the milestone they were raised at. */
 function FeedbackList({ groups, base }: { groups: TodayData["feedback"]; base?: string }) {
   const total = groups.reduce((n, g) => n + g.count, 0);
@@ -189,6 +214,8 @@ export function TodayBoard({ data, today, base, aside, below }: { data: TodayDat
       </div>
 
       <WeekStrip week={data.week} today={today} />
+
+      {data.phases.length > 0 && <PhaseList phases={data.phases} base={base} />}
 
       <div className="grid grid-cols-[minmax(0,1fr)] gap-x-8 gap-y-6 pt-2 md:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
         <section className="min-w-0">

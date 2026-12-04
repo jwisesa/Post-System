@@ -60,6 +60,10 @@ export async function removeSceneTag(slug: string, id: string, kind: string) {
   return run(slug, (db, userId, projectId) => sc.removeTag(db, userId, projectId, id, kind).then(() => ({})));
 }
 
+export async function changeSceneTagKind(slug: string, id: string, from: string, input: { kind: string; note: string; itemId: string | null }) {
+  return run(slug, (db, userId, projectId) => sc.changeTagKind(db, userId, projectId, id, from, input).then(() => ({})));
+}
+
 export async function createTagKind(slug: string, input: { label: string; color: number }) {
   return run(slug, (db, userId, projectId) => sc.createKind(db, userId, projectId, input));
 }

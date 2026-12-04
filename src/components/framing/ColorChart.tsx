@@ -20,26 +20,25 @@ function Row({ cells, x, y, w, h, font, mono, ink }: { cells: Cell[]; x: number;
   );
 }
 
-/** Grayscale ramp + 75% bars + 100% primaries + skin/memory patches. Returns total height via `colorBarsHeight`. */
-export const colorBarsHeight = (rh: number, font: number) => rh * 4 + Math.round(rh * 0.2) * 3 + Math.round(font * 1.7);
+/** Grayscale ramp + 75% bars + 100% primaries + skin/memory patches. Total height: `colorBarsHeight` in lib/framing/layout. */
 export function ColorBars({ x, y, w, rh, font, mono, ink }: { x: number; y: number; w: number; rh: number; font: number; mono: string; ink: string }) {
   const gap = Math.round(rh * 0.2);
   const rows = [RAMP, BARS75, PRIMARIES100, MEMORY];
   return (
     <g>
       {rows.map((cells, i) => <Row key={i} cells={cells} x={x} y={y + i * (rh + gap)} w={w} h={rh} font={font} mono={mono} ink={ink} />)}
-      <text x={x} y={y + 4 * rh + 3 * gap + font * 1.25} fontSize={font * 0.85} fill={ink} fontFamily={mono} textRendering="geometricPrecision">Ramp 0–100 · 75% bars · 100% R G B C M Y · skin · {COLOR_NOTE}</text>
+      <text x={x} y={y + 4 * rh + 3 * gap + font * 1.25} fontSize={font} fill={ink} fontFamily={mono} textRendering="geometricPrecision">{w > font * 0.62 * 56 ? `75% bars · ${COLOR_NOTE}` : "75% bars · Rec.709"}</text>
     </g>
   );
 }
 
 /** 24-patch reference, 6 x 4. cell = square patch size. */
-export function Patch24({ x, y, cell, mono, ink, font }: { x: number; y: number; cell: number; mono: string; ink: string; font: number }) {
+export function Patch24({ x, y, cell, mono, ink, font, maxW }: { x: number; y: number; cell: number; mono: string; ink: string; font: number; maxW: number }) {
   const gap = Math.max(2, Math.round(cell * 0.06));
   return (
     <g>
       {PATCH24.map((hex, i) => <rect key={i} x={x + (i % 6) * (cell + gap)} y={y + Math.floor(i / 6) * (cell + gap)} width={cell} height={cell} fill={hex} shapeRendering="crispEdges" />)}
-      <text x={x} y={y + 4 * (cell + gap) + font * 1.1} fontSize={font * 0.85} fill={ink} fontFamily={mono} textRendering="geometricPrecision">24-patch reference · {COLOR_NOTE}</text>
+      <text x={x} y={y + 4 * (cell + gap) + font * 1.1} fontSize={font} fill={ink} fontFamily={mono} textRendering="geometricPrecision">{maxW > font * 0.62 * 40 ? "24-patch · sRGB / Rec.709" : "24-patch · 709"}</text>
     </g>
   );
 }

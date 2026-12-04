@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { CAMERAS, FILM } from "@/lib/framing/cameras";
-import { buildSpec, DEFAULTS, filmStats, fitBlock, framing, parseState, placeGuideLabels, safeRect, deliveryRect, reduce, resolutions, serialize, textW, wrapText } from "@/lib/framing/frame";
+import { buildSpec, DEFAULTS, filmStats, framing, parseState, placeGuideLabels, safeRect, deliveryRect, reduce, resolutions, serialize, wrapText } from "@/lib/framing/frame";
 
 describe("framing math", () => {
   it("16:9 in a 3:2 sensor crops height", () => {
@@ -65,14 +65,7 @@ describe("more framing cases", () => {
     const r = framing(4448, 1856, 4 / 3); expect(r.h).toBe(1856); expect(r.w).toBe(2474); expect(r.x).toBe(987);
   });
 });
-describe("text fitting", () => {
-  const long = "ARRIRAW / Apple ProRes 4444 XQ / Blackmagic RAW Q0 / REDCODE RAW HQ extra";
-  it("shrinks stepwise and never exceeds max width", () => {
-    const f = fitBlock([`Sensor mode: 4.6K 3:2 Open Gate · ${long}`], 50, 1500);
-    expect(f.size).toBeLessThan(50); expect(f.size).toBeGreaterThanOrEqual(50 * 0.55 - 1e-9);
-    for (const l of f.lines.flat()) expect(textW(l, f.size)).toBeLessThanOrEqual(1500);
-  });
-  it("leaves short text alone", () => { expect(fitBlock(["DoP: A"], 50, 1500).size).toBe(50); });
+describe("text wrapping", () => {
   it("hard-splits unbreakable tokens", () => { for (const l of wrapText("X".repeat(100), 30)) expect(l.length).toBeLessThanOrEqual(30); });
 });
 describe("guide labels", () => {

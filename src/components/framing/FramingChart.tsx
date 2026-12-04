@@ -1,9 +1,7 @@
-import { deliveryRect, fitBlock, framing, placeGuideLabels, resolutions, safeRect, textW, type Spec } from "@/lib/framing/frame";
-import { Patch24, ColorBars, colorBarsHeight } from "./ColorChart";
+import { lineWidth, placeGuideLabels, textW, type Spec } from "@/lib/framing/frame";
+import { chartLayout, chartSizes, MONO_EM } from "@/lib/framing/layout";
+import { Patch24, ColorBars } from "./ColorChart";
 
-const GUIDE = ["#c25e00", "#0a6fa8", "#237a3b", "#c2255c", "#6741d9", "#8a6d00"];
-const DEL = ["#0b6e99", "#b4540a", "#2f7d32", "#8e2f7a"];
-const MONO_EM = 0.62;
 type Pal = { out: string; band: string; bandInk: string; paper: string; ink: string; mark: string; grid: string; gridMajor: string };
 const PAL: Record<string, Pal> = {
   minimal: { out: "#2b2b2b", band: "#707070", bandInk: "#ffffff", paper: "#c4c4c4", ink: "#111111", mark: "#a31c1c", grid: "", gridMajor: "" },
@@ -31,28 +29,15 @@ function tri(x: number, y: number, dx: number, dy: number, t: number) {
 export function FramingChart({ spec, fonts, svgRef, fill }: { spec: Spec; fonts: { text: string; mono: string }; svgRef?: React.Ref<SVGSVGElement>; fill?: boolean }) {
   const { W, H, layers: L } = spec, on = (k: string) => L.includes(k);
   const P = PAL[spec.style] ?? PAL.blueprint, bp = spec.style === "blueprint", sl = spec.style === "slate";
-  const sq = spec.desq ? 1 : spec.squeeze, d = framing(W, H, spec.ar, sq);
-  const crop = on("f") ? spec.crop : 0, c = safeRect(d, crop);
+  const lay = chartLayout(spec), { d, c, crop, sq, sr, inset, small, res, type } = lay;
   const u = Math.sqrt(d.w * d.h) / 3456; // 1 unit = 1px on a 4608x2592 frame
-  const fs = (n: number) => R(n * u), sw = Math.max(2, R(3 * u)), hair = Math.max(1, R(u * 1.5));
-  const cx = W / 2, cy = H / 2, t = fs(40);
-  const sr = R(Math.min(c.w, c.h) * 0.06), inset = R(sr * 1.35), T = P.ink;
-  const info = spec.info, maxW = R(c.w * 0.42), res = resolutions(spec, d);
+  const fs = (n: number) => R(n * u), sw = lineWidth(u, spec.lw), hair = Math.max(1, R(u * 1.5)), thin = lineWidth(u / 2, spec.lw);
+  const cx = W / 2, cy = H / 2, t = fs(40), T = P.ink;
   const mono = fonts.mono, text = fonts.text;
-  const body = bp ? mono : text, em = bp ? MONO_EM : undefined;
-
-  const rows: [string, string][] = ([
-    ["Recorded image resolution", res.recorded], ["Active image resolution", res.active + (spec.desq ? ` · ${res.activeDesq} desqueezed` : "")],
-    ...(spec.desq ? [["Output canvas", res.canvas]] : []),
-    ["Sensor mode", spec.mode + (spec.codec ? ` · ${spec.codec}` : "")],
-    ["Aspect ratio", spec.arLabel + (spec.squeeze !== 1 ? ` · ${spec.squeeze}x squeeze${spec.desq ? " (desqueezed)" : ""}` : "")],
-    ["Frame rate", `${spec.fps} fps`], ["DoP", info.dop], ["Director", info.director], ["Production", info.production],
-  ] as [string, string][]).filter(([, v]) => v);
-  const cam = spec.camera + (info.unit ? ` · ${info.unit}` : "");
 
   // chip: solid backing instead of text halos (crisp edges, no soft outline)
   const chip = (x: number, y: number, s: string, o: { anchor?: "start" | "middle" | "end"; size?: number; fill?: string; ink?: string; stroke?: string; font?: string; weight?: number } = {}) => {
-    const size = o.size ?? fs(36), f = o.font ?? mono, w = R(textW(s, size, f === mono ? MONO_EM : 0.52) + size * 0.9), h = R(size * 1.6), a = o.anchor ?? "start";
+    const size = o.size ?? small, f = o.font ?? mono, w = R(textW(s, size, f === mono ? MONO_EM : 0.52) + size * 0.9), h = R(size * 1.6), a = o.anchor ?? "start";
     const x0 = a === "start" ? x : a === "end" ? x - w : x - w / 2;
     return (
       <g key={s + x + y}>
@@ -63,45 +48,18 @@ export function FramingChart({ spec, fonts, svgRef, fill }: { spec: Spec; fonts:
   };
   const lab = (x: number, y: number, s: string, anchor: "start" | "middle" | "end" = "start") => sl
     ? chip(x, y, s, { anchor, fill: T, ink: "#fff" })
-    : <text key={s + x + y} x={x} y={y} fontSize={fs(36)} textAnchor={anchor} fill={T} fontFamily={mono} textRendering="geometricPrecision">{s}</text>;
+    : <text key={s + x + y} x={x} y={y} fontSize={small} textAnchor={anchor} fill={T} fontFamily={mono} textRendering="geometricPrecision">{s}</text>;
 
-  // ---- text block (centre) ----
-  const titleText = info.title || info.project || "Framing chart";
-  const tf = fitBlock([titleText], fs(150), maxW, 0.6), pf = fitBlock([info.project.toUpperCase()], fs(52), maxW);
-  const bf = fitBlock([cam, ...rows.map(([k, v]) => `${k}: ${v}`), ...(info.notes ? [info.notes] : [])], fs(60), maxW, 0.7, em);
-  const flat = bf.lines.flat();
-  const cc = spec.cc, bars = cc === "bars" || cc === "both", p24 = cc === "24" || cc === "both";
-  const rh = R(c.h * 0.036), cf = Math.min(fs(30), R(rh * 0.5));
-  const chartH = bars ? colorBarsHeight(rh, cf) : 0;
-  const bottomEdge = c.y + c.h - inset - fs(55), chartTop = bottomEdge - chartH;
-  const top = cy + fs(120), avail = (bars ? chartTop - fs(40) : c.y + c.h - inset * 0.7) - top;
-  const lh = Math.min(bf.size * 1.45, avail / (flat.length + 0.4)), bodySize = Math.min(bf.size, lh / 1.25);
-  const tlh = tf.size * 1.15, titleBase = R(cy - fs(120) - (tf.lines[0].length - 1) * tlh);
-
-  // ---- guides / delivery ----
-  const gr = spec.guides.map((g) => ({ ...g, r: framing(W, H, g.ar, sq) }));
-  const gl = placeGuideLabels(gr.map((g) => g.r.y), fs(60));
-  const labelled = new Map(gl.map((x) => [x.i, x]));
-  const dels = spec.delivery.map((g, i) => ({ ...g, ...deliveryRect(d, g.w, g.h, sq === 1 ? 1 : sq), col: DEL[i % DEL.length] }));
+  // ---- line tags in the free centre strip ----
+  const tagTop = lay.zone.y, tagLh = R(small * 1.6);
+  const placed = placeGuideLabels(lay.tags.map((g) => Math.max(g.top, tagTop)), tagLh, 6);
+  const dashed = new Set(lay.guides.map((_, i) => i).filter((i) => !placed.some((p) => p.i === i)));
   const hMark = [0.1, 0.5, 0.9];
   const stars = [[c.x + inset, c.y + inset], [c.x + c.w - inset, c.y + inset], [c.x + inset, c.y + c.h - inset], [c.x + c.w - inset, c.y + c.h - inset]] as const;
-  const lx0 = c.x + inset + sr + fs(26), lx1 = c.x + c.w - inset - sr - fs(26), ty = c.y + inset + fs(12), by = c.y + c.h - inset + fs(12);
-
-  // ---- info list (left-middle) ----
-  const listX = c.x + inset + fs(90), listW = R(cx - maxW / 2 - fs(50) - listX);
-  const lrows: [string, string][] = [["Recorded", res.recorded], ["Active", res.active], ...(spec.desq ? [["Canvas", res.canvas] as [string, string]] : []), ["Safe area", crop ? `${c.w} × ${c.h} · crop ${crop}%` : "100% of active"], ...dels.map((g) => [g.label, `${R(g.rect.w)} × ${g.rect.h}`] as [string, string])];
-  const lf = fitBlock(lrows.map(([k, v]) => `${k} ${v}`), fs(46), listW - fs(40), 0.6, MONO_EM);
-  const lsz = lf.size, lrh = R(lsz * 2.5), listH = lrows.length * lrh + R(lsz * 1.6), listY = R(cy - listH / 2);
-  const showList = on("i") && listW > c.w * 0.12;
-
-  // ---- 24 patch (right-middle) ----
-  const px0 = cx + maxW / 2 + fs(60), pw = c.x + c.w - inset - fs(100) - px0, gapP = 0.06;
-  const cell = Math.min(R(pw / (6 * (1 + gapP))), R(c.h * 0.11));
-  const show24 = p24 && cell > fs(26);
-  const p24x = R(px0 + (pw - 6 * cell * (1 + gapP)) / 2), p24y = R(cy - (4 * cell * (1 + gapP)) / 2);
+  const lx0 = c.x + inset + sr + fs(26), lx1 = c.x + c.w - inset - sr - fs(26), ty = R(c.y + inset + small * 0.35), by = R(c.y + c.h - inset + small * 0.35);
 
   const dimLine = (x1: number, y1: number, x2: number, y2: number, label: string) => {
-    const vert = x1 === x2, a = fs(26), size = fs(34), len = vert ? y2 - y1 : x2 - x1, gap = textW(label, size, MONO_EM) + size, mid = (vert ? y1 : x1) + len / 2;
+    const vert = x1 === x2, a = fs(26), size = small, len = vert ? y2 - y1 : x2 - x1, gap = textW(label, size, MONO_EM) + size, mid = (vert ? y1 : x1) + len / 2;
     const seg = (s: number, e: number) => (vert ? `M${x1} ${s}V${e}` : `M${s} ${y1}H${e}`);
     const s0 = vert ? y1 : x1, e0 = vert ? y2 : x2, arrow = (p: number, dir: 1 | -1) => (vert ? `${x1 - a / 2},${p + dir * a} ${x1 + a / 2},${p + dir * a} ${x1},${p}` : `${p + dir * a},${y1 - a / 2} ${p + dir * a},${y1 + a / 2} ${p},${y1}`);
     return (
@@ -119,8 +77,6 @@ export function FramingChart({ spec, fonts, svgRef, fill }: { spec: Spec; fonts:
     for (let i = 1, x = c.x + g; x < c.x + c.w; x += g, i++) { const seg = `M${x} ${c.y}v${c.h}`; if (i % 4 === 0) gridMD += seg; else gridD += seg; }
     for (let i = 1, y = c.y + g; y < c.y + c.h; y += g, i++) { const seg = `M${c.x} ${y}h${c.w}`; if (i % 4 === 0) gridMD += seg; else gridD += seg; }
   }
-  const stripeH = fs(46), stripeN = 14;
-  const panel = (x: number, y: number, w: number, h: number) => (bp || sl) && <rect x={R(x)} y={R(y)} width={R(w)} height={R(h)} fill={P.paper} stroke={T} strokeWidth={hair} shapeRendering="crispEdges" />;
 
   return (
     <svg ref={svgRef} xmlns="http://www.w3.org/2000/svg" viewBox={`0 0 ${W} ${H}`} width={W} height={H} role="img" aria-label={`Framing chart ${spec.camera} ${spec.mode}, ${spec.arLabel}`}
@@ -129,30 +85,24 @@ export function FramingChart({ spec, fonts, svgRef, fill }: { spec: Spec; fonts:
       <rect x={d.x} y={d.y} width={d.w} height={d.h} fill={crop ? P.band : P.paper} shapeRendering="crispEdges" />
       {crop > 0 && <rect x={c.x} y={c.y} width={c.w} height={c.h} fill={P.paper} shapeRendering="crispEdges" />}
       {bp && <g shapeRendering="crispEdges" fill="none"><path d={gridD} stroke={P.grid} strokeWidth={hair} /><path d={gridMD} stroke={P.gridMajor} strokeWidth={hair} /></g>}
-      {on("t") && <path shapeRendering="crispEdges" d={`M${R(c.x + c.w / 3)} ${c.y}v${c.h}M${R(c.x + (2 * c.w) / 3)} ${c.y}v${c.h}M${c.x} ${R(c.y + c.h / 3)}h${c.w}M${c.x} ${R(c.y + (2 * c.h) / 3)}h${c.w}`} stroke={T} strokeOpacity=".35" strokeWidth={hair} />}
-      {on("g") && gr.map((g, i) => {
-        const col = GUIDE[i % GUIDE.length], lb = labelled.get(i);
-        const x = lb ? R(lb.side ? cx + c.w * 0.2 : cx - c.w * 0.2) : 0;
+      {on("t") && <path shapeRendering="crispEdges" d={`M${R(c.x + c.w / 3)} ${c.y}v${c.h}M${R(c.x + (2 * c.w) / 3)} ${c.y}v${c.h}M${c.x} ${R(c.y + c.h / 3)}h${c.w}M${c.x} ${R(c.y + (2 * c.h) / 3)}h${c.w}`} stroke={T} strokeOpacity=".35" strokeWidth={thin} />}
+      {on("g") && lay.guides.map((g, i) => <rect key={g.label + i} x={g.r.x} y={g.r.y} width={g.r.w} height={g.r.h} fill="none" stroke={g.col} strokeWidth={sw} strokeDasharray={dashed.has(i) ? `${fs(30)} ${fs(14)}` : undefined} shapeRendering="crispEdges" />)}
+      {on("f") && crop > 0 && (
+        <g>
+          <rect x={c.x} y={c.y} width={c.w} height={c.h} fill="none" stroke={T} strokeWidth={thin} strokeDasharray={`${fs(24)} ${fs(14)}`} shapeRendering="crispEdges" />
+          {(() => { const bh = c.y - d.y, size = Math.min(small, R(bh * 0.75)); return size >= small * 0.75 ? <text x={d.x + fs(30)} y={R(d.y + bh / 2 + size * 0.35)} fontSize={size} fill={P.bandInk} fontFamily={text} fontWeight={600} textRendering="geometricPrecision">Safety Crop – {crop}%</text> : null; })()}
+        </g>
+      )}
+      {on("d") && lay.dels.map((g) => <rect key={g.id} x={g.rect.x} y={g.rect.y} width={g.rect.w} height={g.rect.h} fill="none" stroke={g.col} strokeWidth={sw} strokeDasharray={`${fs(44)} ${fs(20)}`} shapeRendering="crispEdges" />)}
+      {placed.map((p) => {
+        const g = lay.tags[p.i], x = R(p.side ? cx + small * 0.8 : cx - small * 0.8), y = R(p.y + small * 1.3);
         return (
-          <g key={g.label + i}>
-            <rect x={g.r.x} y={g.r.y} width={g.r.w} height={g.r.h} fill="none" stroke={col} strokeWidth={sw} strokeDasharray={lb ? undefined : `${fs(30)} ${fs(14)}`} shapeRendering="crispEdges" />
-            {lb && lb.tick && <line x1={x} y1={g.r.y} x2={x} y2={R(lb.y)} stroke={col} strokeWidth={sw} shapeRendering="crispEdges" />}
-            {lb && chip(x + (lb.side ? fs(8) : -fs(8)), R(lb.y + fs(48)), g.label, { anchor: lb.side ? "start" : "end", size: fs(42), ink: col, font: text, weight: 600 })}
+          <g key={"tag" + p.i}>
+            {y - small * 1.3 > g.top + 1 && <line x1={x} y1={g.top} x2={x} y2={R(y - small)} stroke={g.col} strokeWidth={thin} shapeRendering="crispEdges" />}
+            {chip(x, y, g.label, { anchor: p.side ? "start" : "end", ink: g.col, stroke: g.col, weight: 600 })}
           </g>
         );
       })}
-      {on("f") && crop > 0 && (
-        <g>
-          <rect x={c.x} y={c.y} width={c.w} height={c.h} fill="none" stroke={T} strokeWidth={hair} strokeDasharray={`${fs(24)} ${fs(14)}`} shapeRendering="crispEdges" />
-          {(() => { const bh = c.y - d.y, size = Math.min(fs(40), R(bh * 0.55)); return size >= fs(16) ? <text x={d.x + fs(30)} y={R(d.y + bh / 2 + size * 0.35)} fontSize={size} fill={P.bandInk} fontFamily={text} fontWeight={600} letterSpacing={size * 0.04} textRendering="geometricPrecision">Safety Crop – {crop}%</text> : null; })()}
-        </g>
-      )}
-      {on("d") && dels.map((g, i) => (
-        <g key={g.id}>
-          <rect x={g.rect.x} y={g.rect.y} width={g.rect.w} height={g.rect.h} fill="none" stroke={g.col} strokeWidth={sw} strokeDasharray={`${fs(44)} ${fs(20)}`} shapeRendering="crispEdges" />
-          {chip(R(cx), R(c.y + inset * 0.55 + fs(28) + i * fs(66)), `Max crop for ${g.label} delivery – ${g.w} × ${g.h} · ${g.upscale ? `UPSCALE ${g.scale.toFixed(2)}x` : `${g.scale.toFixed(2)}x`} of ${R(g.srcW)} px active`, { anchor: "middle", size: fs(34), ink: g.upscale ? "#a31c1c" : T, stroke: g.col })}
-        </g>
-      ))}
       <rect x={d.x} y={d.y} width={d.w} height={d.h} fill="none" stroke="#ffffff" strokeWidth={sw} shapeRendering="crispEdges" />
       {on("c") && <g fill="none" stroke={P.mark} strokeWidth={sw}><path shapeRendering="crispEdges" d={`M${R(cx - fs(70))} ${R(cy)}h${fs(140)}M${R(cx)} ${R(cy - fs(70))}v${fs(140)}`} /><circle cx={cx} cy={cy} r={fs(36)} /></g>}
       {on("s") && stars.map(([x, y], i) => (
@@ -191,47 +141,33 @@ export function FramingChart({ spec, fonts, svgRef, fill }: { spec: Spec; fonts:
           {lab(lx1, by, `${spec.mm[0]} × ${spec.mm[1]} mm`, "end")}
         </g>
       ))}
-      {on("i") && showList && (
-        <g fontFamily={mono}>
-          {panel(listX, listY, listW, listH)}
-          {sl && <rect x={R(listX)} y={listY} width={R(listW)} height={R(lsz * 1.6)} fill={T} shapeRendering="crispEdges" />}
-          <text x={listX + lsz * 0.6} y={R(listY + lsz * 1.1)} fontSize={lsz * 0.8} fill={sl ? "#fff" : T} fontWeight={600} letterSpacing={lsz * 0.12} textRendering="geometricPrecision">{bp ? "TITLE BLOCK" : "RESOLUTION"}</text>
-          {lrows.map(([k, v], i) => {
-            const y0 = R(listY + lsz * 1.6 + i * lrh);
-            return (
-              <g key={k}>
-                {(bp || sl) && <line x1={R(listX)} x2={R(listX + listW)} y1={y0} y2={y0} stroke={T} strokeWidth={hair} shapeRendering="crispEdges" />}
-                <text x={listX + lsz * 0.6} y={R(y0 + lsz * 0.85)} fontSize={lsz * 0.7} fill={T} fillOpacity={0.75} letterSpacing={lsz * 0.08} textRendering="geometricPrecision">{k.toUpperCase()}</text>
-                <text x={listX + lsz * 0.6} y={R(y0 + lsz * 1.95)} fontSize={lsz} fill={T} fontWeight={600} textRendering="geometricPrecision">{v}</text>
-              </g>
-            );
-          })}
-        </g>
-      )}
-      {on("x") && (
-        <g fontFamily={body} textAnchor="middle" fill={T}>
-          {sl && (
-            <g>
-              <clipPath id="stripes"><rect x={R(cx - maxW / 2)} y={R(titleBase - tf.size * 1.1 - stripeH - fs(10))} width={maxW} height={stripeH} /></clipPath>
-              <rect x={R(cx - maxW / 2)} y={R(titleBase - tf.size * 1.1 - stripeH - fs(10))} width={maxW} height={stripeH} fill="#f2b705" shapeRendering="crispEdges" />
-              <g clipPath="url(#stripes)" fill="#141414">{Array.from({ length: stripeN * 2 }, (_, i) => { const sx = cx - maxW / 2 + (i - 2) * (maxW / stripeN), y1 = titleBase - tf.size * 1.1 - fs(10), w = maxW / stripeN / 2; return <polygon key={i} points={`${sx},${y1} ${sx + w},${y1} ${sx + w - stripeH},${y1 - stripeH} ${sx - stripeH},${y1 - stripeH}`} />; })}</g>
-            </g>
-          )}
-          {info.title && info.project && <text x={cx} y={R(titleBase - tf.size * 1.2)} fontSize={pf.size} fill={T} letterSpacing={pf.size * 0.12}>{pf.lines[0].join(" ")}</text>}
-          {bp && <path shapeRendering="crispEdges" d={`M${R(cx - maxW / 2)} ${R(titleBase - tf.size * 1.0)}h${R(maxW)}M${R(cx - maxW / 2)} ${R(titleBase + (tf.lines[0].length - 1) * tlh + tf.size * 0.35)}h${R(maxW)}`} stroke={T} strokeWidth={hair} />}
-          {tf.lines[0].map((ln, i) => <text key={i} x={cx} y={R(titleBase + i * tlh)} fontSize={tf.size} fontWeight={600} letterSpacing={-tf.size * 0.01} fontFamily={bp ? text : body}>{ln}</text>)}
-          {flat.map((ln, i) => {
-            const k = i === 0 ? "" : ln.indexOf(": ");
-            return (
-              <text key={i} x={cx} y={R(top + (i + 0.6) * lh)} fontSize={bodySize} fontWeight={i === 0 ? 600 : 400} letterSpacing={bodySize * 0.02}>
-                {k === "" || k < 0 ? ln : <><tspan>{ln.slice(0, k + 2)}</tspan><tspan fontWeight={600}>{ln.slice(k + 2)}</tspan></>}
-              </text>
-            );
-          })}
-        </g>
-      )}
-      {bars && <ColorBars x={R(cx - maxW / 2)} y={R(chartTop)} w={maxW} rh={rh} font={cf} mono={mono} ink={T} />}
-      {show24 && <Patch24 x={p24x} y={p24y} cell={cell} mono={mono} ink={T} font={cf} />}
+      {lay.blocks.map((b) => {
+        const x = b.x + b.pad;
+        return (
+          <g key={b.id} fontFamily={mono} fill={T}>
+            <rect x={b.x} y={b.y} width={b.w} height={b.h} fill={P.paper} fillOpacity={0.92} stroke={bp || sl ? T : "none"} strokeWidth={hair} shapeRendering="crispEdges" />
+            {sl && b.id === "title" && <rect x={b.x} y={b.y} width={b.w} height={R(b.pad * 0.6)} fill="#f2b705" shapeRendering="crispEdges" />}
+            {b.head && <>
+              {sl && <rect x={b.x} y={b.y} width={b.w} height={R(b.pad + type * 1.1)} fill={T} shapeRendering="crispEdges" />}
+              <text x={x} y={R(b.y + b.pad + type * 0.75)} fontSize={R(type * 0.85)} fontWeight={600} letterSpacing={type * 0.08} fill={sl ? "#fff" : P.mark}>{b.head}</text>
+            </>}
+            {b.chart === "bars" && <ColorBars x={x} y={b.y + b.pad} w={b.w - 2 * b.pad} rh={b.cell} font={chartSizes("bars", type, 0).font} mono={mono} ink={T} />}
+            {b.chart === "24" && <Patch24 x={x} y={b.y + b.pad} cell={b.cell} mono={mono} ink={T} font={chartSizes("24", type, b.w - 2 * b.pad).font} maxW={b.w - 2 * b.pad} />}
+            {b.lines.map((l, i) => {
+              const tx = l.swatch ? x + R(type * 2.2) : x, y = b.y + l.y, sc = l.swatch?.color;
+              const indent = !l.swatch && b.id === "legend" ? R(type * 2.2) : 0;
+              return (
+                <g key={i}>
+                  {sc && <path d={`M${x} ${R(y - l.size * 0.35)}h${R(type * 1.6)}`} stroke={sc === "ink" ? T : sc === "#ffffff" ? "#777777" : sc} strokeWidth={Math.max(3, sw)} strokeDasharray={l.swatch!.dash ? `${R(type * 0.45)} ${R(type * 0.2)}` : undefined} shapeRendering="crispEdges" />}
+                  <text x={tx + indent} y={y} fontSize={l.size} fontFamily={l.title ? text : mono} fontWeight={600} fill={l.warn ? "#a31c1c" : T} textRendering="geometricPrecision">
+                    {l.key ? <><tspan fontWeight={400} fillOpacity={0.75}>{l.text.slice(0, l.key)}</tspan><tspan>{l.text.slice(l.key)}</tspan></> : l.text}
+                  </text>
+                </g>
+              );
+            })}
+          </g>
+        );
+      })}
     </svg>
   );
 }

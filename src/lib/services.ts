@@ -385,7 +385,7 @@ const CHECK_NEEDS: Record<string, ShareSection[]> = {
   "preset.version": ["deliverables"], "due.beforeFinish": ["deliverables", "timeline"],
 };
 
-const NO_TODAY = { week: { start: "", end: "", days: [], phases: [], milestones: [] }, feedback: [], signoffs: [], dueToday: [], late: [], next7: [], followUp: [], review: [], hardDeadlines: [], deliverables: { total: 0, done: 0 } };
+const NO_TODAY = { week: { start: "", end: "", days: [], phases: [], milestones: [] }, phases: [], feedback: [], signoffs: [], dueToday: [], late: [], next7: [], followUp: [], review: [], hardDeadlines: [], deliverables: { total: 0, done: 0 } };
 
 /** Everything a view-only link may see. Null for unknown or revoked tokens. Only the link's sections are queried and sent; budget and script are never reachable from here. */
 export async function getViewerData(db: Db, token: string) {

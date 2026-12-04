@@ -183,11 +183,27 @@ export function Combobox({ name, options, defaultValue = "", placeholder, onValu
   );
 }
 
+const DRAWER_MIN = 360;
+const maxW = () => (typeof window === "undefined" ? 1200 : Math.max(DRAWER_MIN, window.innerWidth - 48));
+const clampW = (n: number) => Math.round(Math.min(maxW(), Math.max(DRAWER_MIN, n)));
+
 /** Right-hand side panel. Closes on Esc (not while typing in a field) or the close button. Optional crumb, pinned head and tabs sit above the scrolling body; bodyKey remounts only the body. */
-export function Drawer({ title, onClose, ph, crumb, head, tabs, bodyKey, dirty, children }: { dirty?: boolean; title: React.ReactNode; onClose: () => void; ph?: number; crumb?: React.ReactNode; head?: React.ReactNode; tabs?: React.ReactNode; bodyKey?: string; children: React.ReactNode }) {
+export function Drawer({ title, onClose, ph, crumb, head, tabs, bodyKey, dirty, resizable, children }: { resizable?: { storageKey: string; width: number }; dirty?: boolean; title: React.ReactNode; onClose: () => void; ph?: number; crumb?: React.ReactNode; head?: React.ReactNode; tabs?: React.ReactNode; bodyKey?: string; children: React.ReactNode }) {
   const hid = useId();
   const h2 = useRef<HTMLHeadingElement>(null);
   const aside = useRef<HTMLElement>(null);
+  const [width, setWidth] = useState<number | null>(null); // resizable drawers: the remembered width, null = default
+  const storageKey = resizable?.storageKey;
+  useEffect(() => {
+    if (!storageKey) return;
+    const read = () => { try { setWidth(Number(localStorage.getItem(storageKey)) || null); } catch {} };
+    read();
+  }, [storageKey]);
+  function resize(to: number | null) {
+    const w = to === null ? null : clampW(to);
+    setWidth(w);
+    try { if (w === null) localStorage.removeItem(storageKey!); else localStorage.setItem(storageKey!, String(w)); } catch {}
+  }
   const latest = useRef(onClose);
   const isDirty = useRef(dirty);
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
@@ -219,7 +235,20 @@ export function Drawer({ title, onClose, ph, crumb, head, tabs, bodyKey, dirty, 
     return () => { if (back?.isConnected) back.focus({ preventScroll: true }); };
   }, []);
   return (
-    <aside ref={aside} role="dialog" aria-modal="false" aria-labelledby={hid} className="drawer" data-ph={ph}>
+    <aside ref={aside} role="dialog" aria-modal="false" aria-labelledby={hid} className="drawer" data-ph={ph} data-resizable={resizable ? "" : undefined} style={resizable ? ({ "--drawer-w": `${width ?? resizable.width}px` } as React.CSSProperties) : undefined}>
+      {resizable && (
+        <span role="separator" tabIndex={0} className="drawer-resize" aria-orientation="vertical" aria-label="Ubah lebar panel" title="Seret untuk mengubah lebar; klik dua kali untuk reset"
+          aria-valuemin={DRAWER_MIN} aria-valuemax={maxW()} aria-valuenow={clampW(width ?? resizable.width)} suppressHydrationWarning
+          onPointerDown={(e) => { e.preventDefault(); e.currentTarget.focus(); e.currentTarget.setPointerCapture(e.pointerId); }}
+          onPointerMove={(e) => { if (e.currentTarget.hasPointerCapture(e.pointerId)) resize(window.innerWidth - e.clientX); }}
+          onDoubleClick={() => resize(null)}
+          onKeyDown={(e) => {
+            const now = clampW(width ?? resizable.width), step = e.shiftKey ? 96 : 24;
+            const to = e.key === "ArrowLeft" ? now + step : e.key === "ArrowRight" ? now - step : e.key === "Home" ? maxW() : e.key === "End" ? DRAWER_MIN : e.key === "Enter" ? null : undefined;
+            if (to === undefined) return;
+            e.preventDefault(); resize(to);
+          }} />
+      )}
       <header>
         <div className="min-w-0">
           {crumb && <p className="drawer-crumb">{crumb}</p>}

@@ -38,6 +38,7 @@ export default async function ProjectLayout({ children, params }: { children: Re
       <NavLink href={`${base}/checks`} icon="check">Pemeriksaan</NavLink>
       <NavLink href={`${base}/edl`} icon="edl">Tool EDL</NavLink>
       <NavLink href={`${base}/framing`} icon="edl">Framing Chart</NavLink>
+      <NavLink href={`${base}/checkerboard`} icon="edl">Checker Board</NavLink>
       <NavLink href={`${base}/script`} icon="script">Naskah</NavLink>
       <NavLink href={`${base}/team`} icon="team">Tim</NavLink>
       {can(role, "access.manage") && <NavLink href={`${base}/access`} icon="access">Akses</NavLink>}

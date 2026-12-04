@@ -4,7 +4,7 @@ import { listAttachments } from "../assets/service";
 import { isDone, deliverableStatus } from "../deliverables/catalog";
 import { listDeliverables } from "../deliverables/service";
 import { phaseIndex } from "@/components/timeline/shared";
-import { addDays, diffDays } from "../schedule/dates";
+import { addDays, countdown, diffDays } from "../schedule/dates";
 import { listSignoffs } from "../review/service";
 import { listPoints } from "../feedback/service";
 import { hideItems } from "../share/sections";
@@ -116,6 +116,12 @@ export async function getToday(db: Db, projectId: string, today: string, opts: {
     milestones: inWeek.filter((i) => i.parentId).map(brief),
   };
 
+  // Unfinished phases with their countdown: overdue, then running (nearest end first), then upcoming (nearest start first).
+  const rank = { late: 0, running: 1, upcoming: 2 };
+  const phases = items
+    .flatMap((i) => { const c = i.parentId ? null : countdown(today, i); return c ? [{ ...brief(i), ...c }] : []; })
+    .sort((a, b) => rank[a.state] - rank[b.state] || (a.state === "upcoming" ? a.start.localeCompare(b.start) : a.due.localeCompare(b.due)));
+
   const feedback = items
     .map((i) => ({ i, open: points.filter((p) => p.itemId === i.id && p.status === "open") }))
     .filter((g) => g.open.length)
@@ -134,6 +140,7 @@ export async function getToday(db: Db, projectId: string, today: string, opts: {
 
   return {
     week,
+    phases,
     feedback,
     signoffs,
     dueToday: entries.filter((e) => e.dueDate === today),

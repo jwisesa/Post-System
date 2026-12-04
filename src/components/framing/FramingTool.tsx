@@ -5,41 +5,15 @@ import { useEffect, useMemo, useReducer, useRef, useState } from "react";
 import { Popover } from "@/components/ui/popover";
 import { Section } from "@/components/ui/section";
 import { CAMERAS, FILM } from "@/lib/framing/cameras";
-import { ASPECTS, buildSpec, COLOR_CHARTS, DELIVERY, filmStats, FPS, LAYERS, parseState, PRESETS, reduce, SCANS, serialize, SQUEEZES, type State } from "@/lib/framing/frame";
+import { ASPECTS, buildSpec, COLOR_CHARTS, DELIVERY, filmStats, FPS, LAYERS, LINES, parseState, PRESETS, reduce, resLabel, SCANS, serialize, SQUEEZES, type State } from "@/lib/framing/frame";
 import { FramingChart } from "./FramingChart";
 import { chartFonts } from "./fonts";
+import { downloadPng, svgString } from "./export";
+import { chartLayout } from "@/lib/framing/layout";
 import { SavedCharts, type Chart } from "./SavedCharts";
 
 const lbl = "block space-y-1 text-sm";
 const fld = "w-full";
-
-/** Collect the page's @font-face rules (latin only) for the chart families as base64, so an SVG-as-image can render them. */
-async function fontCss(): Promise<string> {
-  const fams = [chartFonts.text, chartFonts.mono].map((f) => f.split(",")[0].replace(/['"]/g, "").trim());
-  let css = "";
-  for (const sheet of Array.from(document.styleSheets)) {
-    let rules: CSSRuleList; try { rules = sheet.cssRules; } catch { continue; }
-    for (const r of Array.from(rules)) {
-      if (!(r instanceof CSSFontFaceRule)) continue;
-      const fam = r.style.getPropertyValue("font-family").replace(/['"]/g, "").trim();
-      if (!fams.includes(fam)) continue;
-      const range = r.style.getPropertyValue("unicode-range");
-      if (range && !/U\+0(-|,|$)/i.test(range.replace(/\s/g, ""))) continue; // latin subset starts at U+0 (browsers print "U+0-FF")
-      const url = /url\(["']?([^"')]+)["']?\)/.exec(r.style.getPropertyValue("src"))?.[1]; if (!url) continue;
-      const buf = new Uint8Array(await (await fetch(new URL(url, sheet.href ?? location.href))).arrayBuffer());
-      let bin = ""; for (let i = 0; i < buf.length; i += 0x8000) bin += String.fromCharCode(...buf.subarray(i, i + 0x8000));
-      css += `@font-face{font-family:'${fam}';font-weight:${r.style.getPropertyValue("font-weight") || 400};src:url(data:font/woff2;base64,${btoa(bin)}) format('woff2');}`;
-    }
-  }
-  return css;
-}
-async function svgString(svg: SVGSVGElement) {
-  const c = svg.cloneNode(true) as SVGSVGElement;
-  const st = document.createElementNS("http://www.w3.org/2000/svg", "style"); st.textContent = await fontCss(); c.prepend(st);
-  c.setAttribute("width", svg.viewBox.baseVal.width + ""); c.setAttribute("height", svg.viewBox.baseVal.height + ""); c.removeAttribute("style");
-  return new XMLSerializer().serializeToString(c);
-}
-function save(href: string, name: string) { const a = document.createElement("a"); a.href = href; a.download = name; a.click(); }
 
 export function FramingTool({ slug, project, initial, charts: initialCharts, openedId }: { slug: string; project: string; initial: Record<string, string>; charts: Chart[]; openedId: string | null }) {
   const [charts, setCharts] = useState(initialCharts), [openId, setOpenId] = useState(openedId), [hideView, setHideView] = useState(false);
@@ -69,7 +43,8 @@ export function FramingTool({ slug, project, initial, charts: initialCharts, ope
   const confirmLeave = () => !dirty || window.confirm("Ada perubahan yang belum disimpan. Lanjut dan buang perubahan?");
   const cam = CAMERAS.find((c) => c.id === s.cam) ?? CAMERAS[0];
   const fmt = FILM.find((f) => f.id === s.film) ?? FILM[0], gate = fmt.gates.find((g) => g.id === s.gate) ?? fmt.gates[0];
-  const st = filmStats(fmt, gate, +s.scan, spec.fps);
+  const st = filmStats(fmt, gate, +s.scan, s.kind === "film" ? spec.cine.speed : spec.fps);
+  const omitted = useMemo(() => chartLayout(spec).omitted, [spec]);
   const squeezes = s.kind === "film" ? [1, 2] : cam.squeeze ?? [1];
   const toggle = (k: string) => dispatch({ t: "layer", k });
   const toggleG = (id: string) => dispatch({ t: "list", key: "guides", id, layer: "g" });
@@ -80,12 +55,7 @@ export function FramingTool({ slug, project, initial, charts: initialCharts, ope
   async function png() {
     if (!ref.current) return; setBusy(true); setErr("");
     try {
-      const xml = await svgString(ref.current), url = URL.createObjectURL(new Blob([xml], { type: "image/svg+xml" }));
-      await document.fonts.ready; const img = new Image(); img.src = url; await img.decode();
-      const cv = document.createElement("canvas"); cv.width = spec.W; cv.height = spec.H;
-      const cx = cv.getContext("2d")!; cx.imageSmoothingEnabled = false; cx.drawImage(img, 0, 0, spec.W, spec.H); // 1:1, no resampling URL.revokeObjectURL(url);
-      const blob = await new Promise<Blob | null>((r) => cv.toBlob(r, "image/png"));
-      if (!blob) throw new Error("kanvas terlalu besar"); const u = URL.createObjectURL(blob); save(u, `${name}.png`); setTimeout(() => URL.revokeObjectURL(u), 5000);
+      await downloadPng(ref.current, spec.W, spec.H, name);
     } catch (e) { setErr(`Gagal membuat PNG: ${e instanceof Error ? e.message : "tidak diketahui"}`); } finally { setBusy(false); }
   }
   async function copySvg() {
@@ -110,6 +80,7 @@ export function FramingTool({ slug, project, initial, charts: initialCharts, ope
           <button type="button" className="btn-ghost fc-narrow" aria-expanded={!hideView} aria-label="Tampilkan preview" onClick={() => setHideView(!hideView)}>{hideView ? "Buka ▾" : "Tutup ▴"}</button>
         </div>
         <p role="status" className="text-sm text-danger empty:hidden">{err}</p>
+        {omitted.length > 0 && <p className="muted text-xs">Tidak muat di chart (matikan layer lain atau kurangi isian): {omitted.join(", ")}.</p>}
         <div className="fc-stage"><FramingChart spec={spec} fonts={chartFonts} svgRef={ref} fill /></div>
         <p className="muted fc-cap tabular-nums">{spec.camera} · {spec.mode} · {spec.W}×{spec.H} · bingkai {spec.arLabel}</p>
       </div>
@@ -126,7 +97,7 @@ export function FramingTool({ slug, project, initial, charts: initialCharts, ope
                 </select></label>
               <label className={lbl}><span className="muted">Mode / resolusi</span>
                 <select className={fld} value={s.mode || cam.modes[0].id} onChange={(e) => set({ mode: e.target.value })}>
-                  {cam.modes.map((m) => <option key={m.id} value={m.id}>{m.label} · {m.px[0]}×{m.px[1]}</option>)}
+                  {cam.modes.map((m) => <option key={m.id} value={m.id}>{m.label} · {resLabel(m.px[0], m.px[1])}</option>)}
                 </select></label>
               <p className="muted text-xs">Sensor {spec.mm[0]} × {spec.mm[1]} mm{spec.codec ? ` · ${spec.codec}` : ""}.{" "}
                 <Popover label="Sumber data" className="text-accent underline" trigger="Sumber">{() => (
@@ -142,9 +113,9 @@ export function FramingTool({ slug, project, initial, charts: initialCharts, ope
               <label className={lbl}><span className="muted">Gate</span>
                 <select className={fld} value={gate.id} onChange={(e) => set({ gate: e.target.value })}>{fmt.gates.map((g) => <option key={g.id} value={g.id}>{g.label} · {g.mm[0]}×{g.mm[1]} mm</option>)}</select></label>
               <label className={lbl}><span className="muted">Resolusi scan</span>
-                <select className={fld} value={s.scan} onChange={(e) => set({ scan: e.target.value })}>{SCANS.map((r) => <option key={r.id} value={r.id}>{r.label} ({r.id} px)</option>)}</select></label>
+                <select className={fld} value={s.scan} onChange={(e) => set({ scan: e.target.value })}>{SCANS.map((r) => { const f = filmStats(fmt, gate, +r.id, 24); return <option key={r.id} value={r.id}>{r.label} · {resLabel(f.w, f.h)}</option>; })}</select></label>
               <dl className="grid grid-cols-2 gap-x-3 gap-y-1 text-sm tabular-nums">
-                <dt className="muted">Frame</dt><dd>{st.w} × {st.h}</dd>
+                <dt className="muted">Frame</dt><dd>{resLabel(st.w, st.h)}</dd>
                 <dt className="muted">Per frame (DPX 10-bit)</dt><dd>{st.mb.toFixed(1)} MB</dd>
                 <dt className="muted">Data</dt><dd>{st.gbPerMin.toFixed(1)} GB/menit</dd>
                 <dt className="muted">Film</dt><dd>{st.ftPerMin.toFixed(1)} ft/menit · {fmt.fpf.toFixed(fmt.fpf % 1 ? 2 : 0)} fpf</dd>
@@ -173,10 +144,24 @@ export function FramingTool({ slug, project, initial, charts: initialCharts, ope
               <span className="muted block text-xs">Area konten mengecil ke dalam bingkai; 0% = konten memenuhi framing decision.</span></label>
             <label className={lbl}><span className="muted">Frame rate proyek</span>
               <select className={fld} value={s.fps} onChange={(e) => set({ fps: e.target.value })}>{FPS.map((f) => <option key={f} value={f}>{f}</option>)}</select></label>
+            <fieldset className="space-y-1"><legend className="muted text-sm">Tebal garis bingkai</legend>
+              <div className="flex gap-2">{LINES.map((l) => <button key={l.id} type="button" aria-pressed={s.lw === l.id} className={s.lw === l.id ? "btn" : "btn-secondary"} onClick={() => set({ lw: l.id })}>{l.label}</button>)}</div>
+            </fieldset>
             <fieldset className="space-y-1"><legend className="muted text-sm">Panduan ekstraksi</legend>
               <div className="flex flex-wrap gap-x-4 gap-y-1">{ASPECTS.map((a) => (
                 <label key={a.id} className="flex items-center gap-1.5 text-sm"><input type="checkbox" checked={s.guides.split(",").includes(a.id)} onChange={() => toggleG(a.id)} />{a.label}</label>))}</div>
             </fieldset>
+          </div>
+        </Section>
+        <Section id="lensa" title={s.kind === "film" ? "Lensa & kamera film" : "Lensa"} digest={[s.lens, s.focal, s.tstop].filter(Boolean).join(" · ") || "Belum diisi"} defaultOpen={false}>
+          <div className="space-y-3 p-3">
+            {text("lens", "Merek / seri lensa", "mis. Cooke S7/i")}{text("focal", "Focal length (mm)", "mis. 35")}{text("tstop", "T-stop", "mis. T2.8")}
+            <p className="muted text-xs">Squeeze anamorphic diatur di bagian Bingkai.</p>
+            {s.kind === "film" && (<>
+              {text("body", "Body kamera film", "mis. ARRICAM LT")}{text("stock", "Film stock", "mis. Kodak 5219 500T")}
+              {text("speed", "Kecepatan kamera (fps)", `kosong = ${spec.fps}`)}{text("glass", "Ground glass", "mis. 2.39 + 1.85")}
+              <p className="muted text-xs">Perforasi / format mengikuti pilihan Format film di bagian Kamera.</p>
+            </>)}
           </div>
         </Section>
         <Section id="info" title="Info produksi" defaultOpen={false}>
@@ -204,7 +189,7 @@ export function FramingTool({ slug, project, initial, charts: initialCharts, ope
           <div className="space-y-3 p-3">
             <fieldset className="space-y-1"><legend className="muted text-sm">Delivery safe frame</legend>
               <div className="flex flex-wrap gap-x-4 gap-y-1">{DELIVERY.map((x) => (
-                <label key={x.id} className="flex items-center gap-1.5 text-sm"><input type="checkbox" checked={s.dsf.split(",").includes(x.id)} onChange={() => toggleD(x.id)} />{x.label} {x.w}×{x.h}</label>))}</div>
+                <label key={x.id} className="flex items-center gap-1.5 text-sm"><input type="checkbox" checked={s.dsf.split(",").includes(x.id)} onChange={() => toggleD(x.id)} />{x.label} {resLabel(x.w, x.h)}</label>))}</div>
             </fieldset>
           </div>
         </Section>

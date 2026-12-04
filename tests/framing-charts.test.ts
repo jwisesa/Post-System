@@ -85,3 +85,12 @@ describe("framing charts", () => {
     expect(c.name.length).toBe(80); expect(c.state.title.length).toBe(120);
   });
 });
+
+describe("new fields survive saving", () => {
+  it("keeps lens/film keys, strips control chars, accepts old charts", () => {
+    const c = fr.cleanState({ lens: "Cooke\u0000‮ S7", lw: "bold", stock: "5219" });
+    expect(c.lens).toBe("Cooke  S7");
+    expect(c.lw).toBe("bold"); expect(c.stock).toBe("5219");
+    expect(fr.cleanState({ cam: "arri-mini-lf" }).lw).toBe("normal");
+  });
+});
