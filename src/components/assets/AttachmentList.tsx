@@ -57,6 +57,7 @@ export function AttachmentList({ attachments, target, slug, canEdit, canApprove,
               <span className={`tag ${st.tone}`}>{st.label}</span>
               {a.internal && <span className="tag tag-warn">Internal</span>}
               <a href={latest.url} target="_blank" rel="noreferrer" className="btn-secondary ml-auto">Buka <Icon name="external" /></a>
+              {canEdit && <button type="button" className="btn-danger" disabled={busy} onClick={() => { if (window.confirm(`Hapus link "${a.label}" beserta semua versinya?`)) act(() => actions.deleteAttachment(slug, a.id), `Link "${a.label}" dihapus.`); }}>Hapus</button>}
             </div>
             {latest.notes && <p className="mt-1.5 whitespace-pre-wrap">{latest.notes}</p>}
             <p className="muted mt-1 text-xs">{latest.author} · {fmt(latest.createdAt)}</p>
@@ -105,7 +106,6 @@ export function AttachmentList({ attachments, target, slug, canEdit, canApprove,
                   <label><span>Apa yang berubah / direvisi</span><textarea name="notes" rows={2} required placeholder="Mis. trim adegan 12, ganti musik temp reel 3" /></label>
                   <div className="flex items-center gap-2">
                     <button className="btn" disabled={busy}>Simpan versi</button>
-                    <button type="button" className="btn-danger ml-auto" disabled={busy} onClick={() => { if (window.confirm(`Hapus link "${a.label}" beserta semua versinya?`)) act(() => actions.deleteAttachment(slug, a.id), `Link "${a.label}" dihapus.`); }}>Hapus link</button>
                   </div>
                 </form>
               </details>

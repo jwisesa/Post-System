@@ -8,6 +8,8 @@ import { Icon } from "@/components/ui/icons";
 import { LINK_CATEGORIES } from "@/lib/links/catalog";
 import type { ProjectLink } from "@/lib/links/service";
 
+const host = (url: string) => { try { return new URL(url).hostname.replace(/^www\./, ""); } catch { return url; } };
+
 export function LinkHub({ slug, links, canEdit }: { slug: string; links: ProjectLink[]; canEdit: boolean }) {
   const [open, setOpen] = useState<"new" | (typeof links)[number] | null>(null);
   const { act, busy } = useAct();
@@ -16,26 +18,31 @@ export function LinkHub({ slug, links, canEdit }: { slug: string; links: Project
     <>
       {canEdit && <button type="button" className="btn" onClick={() => setOpen("new")}><Icon name="plus" />Tambah link</button>}
       {links.length === 0 && <p className="empty muted">Belum ada link. Simpan post drive, folder admin, project Frame.io, dan link serupa di sini.</p>}
-      <ul className="rows">
+      <ul className="grid gap-3 [grid-template-columns:repeat(auto-fill,minmax(15rem,1fr))]">
         {links.map((l, i) => (
-          <li key={l.id} className="space-y-1.5 py-3 text-sm">
-            <div className="flex flex-wrap items-center gap-2">
-              <div className="min-w-0 flex-1 basis-56 break-words">
-                <span className="font-medium">{l.title}</span> <span className="tag">{l.category}</span>
+          <li key={l.id} className="flex min-w-0 flex-col gap-2 rounded-lg border border-[var(--line)] p-3 text-sm" data-link={l.title}>
+            <div className="min-w-0 flex-1 space-y-1">
+              <a href={l.url} target="_blank" rel="noreferrer" className="inline-flex max-w-full items-start gap-1 font-semibold underline-offset-2 hover:underline">
+                <span className="line-clamp-2 break-words">{l.title}</span><Icon name="external" />
+              </a>
+              <div className="flex flex-wrap gap-1">
+                <span className="tag">{l.category}</span>
                 {l.pinned && <span className="tag tag-accent">Disematkan</span>}
                 {l.shareable && <span className="tag tag-warn">Boleh dibagikan</span>}
-                {l.note && <p className="muted text-xs">{l.note}</p>}
-                <p className="muted truncate text-xs">{l.url}</p>
               </div>
-              <CopyButton text={l.url} label="Salin link" />
-              <a href={l.url} target="_blank" rel="noreferrer" className="btn-secondary">Buka <Icon name="external" /></a>
+              {l.note && <p className="muted line-clamp-2 break-words text-xs">{l.note}</p>}
+              <p className="muted truncate text-xs" title={l.url}>{host(l.url)}</p>
+            </div>
+            <div className="flex gap-1">
+              <a href={l.url} target="_blank" rel="noreferrer" className="btn-secondary flex-1">Buka <Icon name="external" /></a>
+              <CopyButton text={l.url} label="Salin" className="btn-secondary" />
             </div>
             {canEdit && (
-              <div className="flex flex-wrap gap-1">
+              <div className="flex flex-wrap items-center gap-1 border-t border-[var(--line)] pt-2">
                 <button type="button" className="btn-ghost" onClick={() => setOpen(l)}>Ubah</button>
-                <button type="button" className="btn-ghost" disabled={busy || links[i - 1]?.pinned !== l.pinned} onClick={() => act(() => actions.moveLinkAction(slug, l.id, -1), "Urutan diubah.")}>Naik</button>
-                <button type="button" className="btn-ghost" disabled={busy || links[i + 1]?.pinned !== l.pinned} onClick={() => act(() => actions.moveLinkAction(slug, l.id, 1), "Urutan diubah.")}>Turun</button>
-                <button type="button" className="btn-danger" disabled={busy} onClick={() => { if (window.confirm(`Hapus link "${l.title}"?`)) act(() => actions.deleteLinkAction(slug, l.id), "Link dihapus."); }}>Hapus</button>
+                <button type="button" className="btn-ghost" aria-label={`Geser "${l.title}" ke depan`} title="Geser ke depan" disabled={busy || links[i - 1]?.pinned !== l.pinned} onClick={() => act(() => actions.moveLinkAction(slug, l.id, -1), "Urutan diubah.")}><Icon name="left" /></button>
+                <button type="button" className="btn-ghost" aria-label={`Geser "${l.title}" ke belakang`} title="Geser ke belakang" disabled={busy || links[i + 1]?.pinned !== l.pinned} onClick={() => act(() => actions.moveLinkAction(slug, l.id, 1), "Urutan diubah.")}><Icon name="chevron" /></button>
+                <button type="button" className="btn-danger ml-auto" disabled={busy} onClick={() => { if (window.confirm(`Hapus link "${l.title}"?`)) act(() => actions.deleteLinkAction(slug, l.id), "Link dihapus."); }}>Hapus</button>
               </div>
             )}
           </li>
