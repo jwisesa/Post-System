@@ -11,6 +11,7 @@ export const SECTIONS = [
   ["checks", "Pemeriksaan"],
   ["feedback", "Feedback"],
   ["links", "Link penting (hanya yang ditandai boleh dibagikan)"],
+  ["naming", "Penamaan file (generator nama)"],
 ] as const;
 export type ShareSection = (typeof SECTIONS)[number][0];
 export const sectionEnum = z.enum(SECTIONS.map((s) => s[0]) as [ShareSection, ...ShareSection[]]);

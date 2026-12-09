@@ -106,3 +106,16 @@ describe("project code and episode prefix", () => {
     expect(() => n.cleanScheme({ sep: "_", pad: 3, tokens: [{ type: "episode", on: true, value: "1", pre: "X" }] })).toThrow();
   });
 });
+
+describe("naming-only view link", () => {
+  it("shows code and saved schemes only when the naming section is shared", async () => {
+    const db = await createPgliteDb();
+    const sup = (await s.createUser(db, { name: "Sup", email: "sup3@x.id", password: "password1" })).id;
+    const P = (await s.createProject(db, sup, { name: "Film", productionType: "feature_theatrical", platforms: [], unitCount: null })).id;
+    await s.setProjectCode(db, sup, P, "RDK");
+    const only = await s.createShareLink(db, sup, P, "nama", { sections: ["naming"] });
+    const none = await s.createShareLink(db, sup, P, "lain", { sections: ["technical"] });
+    expect((await s.getViewerData(db, only.token))!.naming.code).toBe("RDK");
+    expect((await s.getViewerData(db, none.token))!.naming).toEqual({ code: "", schemes: [] });
+  });
+});

@@ -142,9 +142,11 @@ export function NamingGenerator({ slug, code, suggestion, today, saved, canEdit 
                 style={drag && over === i ? { boxShadow: "-4px 0 0 var(--accent)" } : drag && over === i + 1 && i === line.length - 1 ? { boxShadow: "4px 0 0 var(--accent)" } : undefined}
                 data-token={t.type}
               >
-                <div className="flex items-center gap-0.5">
-                  <span aria-hidden className="select-none pe-0.5 text-ink-2">⠿</span>
-                  <span className="min-w-0 flex-1 truncate text-xs font-medium" title={label}>{label}</span>
+                <div className="flex items-center gap-1 text-xs font-medium">
+                  <span aria-hidden className="select-none text-ink-2">⠿</span>
+                  <span className="min-w-0 flex-1 break-words">{label}</span>
+                </div>
+                <div className="flex items-center justify-end gap-0.5">
                   <button type="button" className="btn-ghost btn-icon sm:!h-6 sm:!min-h-0 sm:!w-6" aria-label={`Geser ${label} ke kiri`} title="Geser ke kiri" disabled={i === 0} onClick={() => place(t.type, i - 1)}>‹</button>
                   <button type="button" className="btn-ghost btn-icon sm:!h-6 sm:!min-h-0 sm:!w-6" aria-label={`Geser ${label} ke kanan`} title="Geser ke kanan" disabled={i === line.length - 1} onClick={() => place(t.type, i + 2)}>›</button>
                   <button type="button" className="btn-ghost btn-icon sm:!h-6 sm:!min-h-0 sm:!w-6" aria-label={`Lepas ${label} dari nama`} title="Lepas dari nama" disabled={line.length === 1} onClick={() => place(t.type, null)}>×</button>

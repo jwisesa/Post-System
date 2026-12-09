@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { headers } from "next/headers";
 import { notFound } from "next/navigation";
 import { AssetsOverview } from "@/components/assets/AssetsOverview";
+import { NamingGenerator } from "@/components/technical/NamingGenerator";
 import { LinkList } from "@/components/links/LinkList";
 import { DeliverablesBoard } from "@/components/deliverables/DeliverablesBoard";
 import { TeamDirectory } from "@/components/team-directory";
@@ -45,6 +46,7 @@ export default async function ViewOnly({ params }: { params: Promise<{ token: st
     has.has("deliverables") && { id: "deliverables", label: "Deliverables", content: <DeliverablesBoard deliverables={data.deliverables} attachments={data.attachments} tracks={data.schedule.tracks.map((t) => ({ id: t.id, name: t.name }))} techSpec={data.techSpec} slug="" mode="view" today={today()} /> },
     has.has("assets") && { id: "assets", label: "Aset & dokumen", content: <AssetsOverview projectId={data.project.id} schedule={data.schedule} attachments={data.attachments} slug="" canEdit={false} canApprove={false} /> },
     has.has("links") && { id: "links", label: "Link penting", content: <section className="card">{data.links.length ? <LinkList links={data.links} /> : <p className="muted text-sm">Belum ada link yang dibagikan.</p>}</section> },
+    has.has("naming") && { id: "naming", label: "Penamaan file", content: <section className="card"><NamingGenerator slug="" code={data.naming.code} suggestion="" today={today()} saved={data.naming.schemes} canEdit={false} /></section> },
     has.has("technical") && { id: "technical", label: "Technical Page", content: <TechSpecView spec={data.techSpec} /> },
     has.has("team") && { id: "team", label: "Tim", content: <TeamDirectory team={data.team} /> },
     has.has("checks") && {
