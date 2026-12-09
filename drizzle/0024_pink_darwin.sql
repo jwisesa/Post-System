@@ -1,0 +1,1 @@
+ALTER TABLE "post_system"."projects" ADD COLUMN "code" text DEFAULT '' NOT NULL;

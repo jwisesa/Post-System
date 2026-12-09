@@ -7,7 +7,6 @@ export type TokenType = keyof typeof TOKEN_LABELS;
 export const TOKEN_TYPES = Object.keys(TOKEN_LABELS) as TokenType[];
 export const TOKEN_OPTIONS: Partial<Record<TokenType, string[]>> = {
   type: ["OFFLINE", "VFX", "GRADE", "ONLINE", "MIX", "STILL", "POSTER", "TRAILER"],
-  episode: ["EP01", "R01"], scene: ["SC001"], shot: ["SH0010"],
   dept: ["EDIT", "VFX", "SOUND", "COLOR"],
   status: ["WIP", "REVIEW", "APPROVED", "FINAL", "LOCK"],
   res: ["HD", "UHD", "2K", "4K"], cs: ["Rec709", "P3D65", "ACEScct", "LogC4", "PQ"], fps: ["23.976", "24", "25", "29.97"],
@@ -16,7 +15,13 @@ export const SEPARATORS = ["_", "-", "."] as const;
 export const MAX_NAME = 100;
 export const MAX_VALUE = 40;
 
-export type Token = { type: TokenType; on: boolean; value: string };
+export type Token = { type: TokenType; on: boolean; value: string; /** episode only: "EP" (default) or "R" */ pre?: string };
+
+/** Numbered tokens: the prefix is added for you, the user types only the number. */
+export const NUMBERED = { episode: { pre: "EP", pad: 2 }, scene: { pre: "SC", pad: 3 }, shot: { pre: "SH", pad: 4 } } as const;
+export const EPISODE_PREFIXES = ["EP", "R"] as const;
+export const isNumbered = (t: TokenType): t is keyof typeof NUMBERED => t in NUMBERED;
+export const prefixOf = (t: Token) => (t.type === "episode" && t.pre === "R" ? "R" : isNumbered(t.type) ? NUMBERED[t.type].pre : "");
 export type Scheme = { tokens: Token[]; sep: (typeof SEPARATORS)[number]; pad: number };
 
 /** Filesystem-safe: ASCII letters and digits, plus . _ - except the separator. Everything else becomes one "-" ("_" when "-" separates). */
@@ -37,6 +42,11 @@ export function renderToken(t: Token, s: Scheme, today: string): string {
     return `v${String(Number(n)).padStart(s.pad, "0")}`;
   }
   if (t.type === "date") return (t.value || today).replace(/\D/g, "").slice(0, 8);
+  if (isNumbered(t.type)) {
+    // "12" -> SC012; a typed "SC12" is not doubled; anything non-numeric (12A) is kept after the prefix.
+    const v = sanitize(t.value, s.sep).replace(/^(SC|SH|EP|R)(?=\d)/i, "");
+    return v ? `${prefixOf(t)}${/^\d+$/.test(v) ? v.padStart(NUMBERED[t.type].pad, "0") : v}` : "";
+  }
   return sanitize(t.value, s.sep);
 }
 
@@ -48,6 +58,7 @@ export function pattern(s: Scheme): string {
   return s.tokens.filter((t) => t.on).map((t) => {
     if (t.type === "version") return `v${"#".repeat(s.pad)}`;
     if (t.type === "date") return "YYYYMMDD";
+    if (isNumbered(t.type)) return `${prefixOf(t)}${"#".repeat(NUMBERED[t.type].pad)}`;
     const fixed = t.type === "project" || t.type === "type" || t.type === "text" ? sanitize(t.value, s.sep) : "";
     return fixed || `[${TOKEN_LABELS[t.type]}]`;
   }).join(s.sep);
@@ -66,6 +77,23 @@ export const PRESETS: { name: string; make: () => Scheme }[] = [
   { name: "Audio mix", make: () => make(["project", ["type", "MIX"], "episode", "text", "fps", ["status", "WIP"], "version", "date"]) },
   { name: "Still / Poster", make: () => make(["project", ["type", "POSTER"], "text", "res", "version", "date", "initials"]) },
 ];
+/** Put a token on the name line at `index` (an index into the current line; the dragged token may already be on it), or take it off the line when `index` is null. The line is the enabled tokens in order; the rest follow in their usual order. */
+export function placeToken(tokens: Token[], type: TokenType, index: number | null): Token[] {
+  const cur = tokens.find((t) => t.type === type);
+  if (!cur) return tokens;
+  const line = tokens.filter((t) => t.on);
+  const from = line.findIndex((t) => t.type === type);
+  const on = line.filter((t) => t.type !== type);
+  const rest = tokens.filter((t) => !t.on && t.type !== type);
+  if (index === null) rest.push({ ...cur, on: false });
+  else {
+    const at = Math.max(0, Math.min(from >= 0 && from < index ? index - 1 : index, on.length));
+    on.splice(at, 0, { ...cur, on: true });
+  }
+  rest.sort((a, b) => TOKEN_TYPES.indexOf(a.type) - TOKEN_TYPES.indexOf(b.type));
+  return [...on, ...rest];
+}
+
 /** "v001" from whatever was typed; empty means version 1. */
 export const versionLabel = (v: string, pad = 3) => `v${String(Number(v.replace(/\D/g, "").slice(0, 6) || "1")).padStart(pad, "0")}`;
 

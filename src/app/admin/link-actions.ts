@@ -4,7 +4,7 @@
 import * as h from "@/lib/handover/service";
 import * as l from "@/lib/links/service";
 import * as n from "@/lib/naming/service";
-import { InputError, getTechSpec, updateTechSpec } from "@/lib/services";
+import { InputError, getTechSpec, setProjectCode, updateTechSpec } from "@/lib/services";
 import { runForClient as run } from "./action-helpers";
 
 const done = async () => ({});
@@ -29,6 +29,9 @@ export async function updateHandoverAction(slug: string, id: string, patch: h.Ha
 }
 export async function deleteHandoverAction(slug: string, id: string) {
   return run(slug, (db, u, p) => h.deleteHandover(db, u, p, id).then(done));
+}
+export async function setProjectCodeAction(slug: string, code: string) {
+  return run(slug, (db, u, p) => setProjectCode(db, u, p, code).then(done));
 }
 export async function saveSchemeAction(slug: string, name: string, def: unknown) {
   return run(slug, (db, u, p) => n.saveScheme(db, u, p, name, def).then(done));

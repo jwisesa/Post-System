@@ -86,3 +86,23 @@ describe("link hub, handover, schemes", () => {
     expect((await techCsvRows(db, P)).some((r) => r[1] === "'=1+1")).toBe(true);
   });
 });
+
+describe("project code and episode prefix", () => {
+  it("sets a cleaned project code, audited, supervisor only", async () => {
+    const db = await createPgliteDb();
+    const sup = (await s.createUser(db, { name: "Sup", email: "sup2@x.id", password: "password1" })).id;
+    const P = (await s.createProject(db, sup, { name: "Film", productionType: "feature_theatrical", platforms: [], unitCount: null })).id;
+    expect((await s.getProjectForUser(db, sup, "film"))!.project.code).toBe("");
+    await s.setProjectCode(db, sup, P, " rd-k 01 ");
+    expect((await s.getProjectForUser(db, sup, "film"))!.project.code).toBe("RDK01");
+    await expect(s.setProjectCode(db, sup, P, "---")).rejects.toThrow(s.InputError);
+    await s.updateProject(db, sup, P, { name: "Film", productionType: "feature_theatrical", platforms: [], unitCount: null });
+    expect((await s.getProjectForUser(db, sup, "film"))!.project.code).toBe("RDK01"); // undefined keeps it
+  });
+  it("keeps the R prefix on a saved episode token and drops it elsewhere", () => {
+    const def = n.cleanScheme({ sep: "_", pad: 3, tokens: [{ type: "episode", on: true, value: "1", pre: "R" }, { type: "scene", on: true, value: "2", pre: "R" }] });
+    expect(def.tokens[0]).toMatchObject({ pre: "R" });
+    expect(def.tokens[1]).not.toHaveProperty("pre");
+    expect(() => n.cleanScheme({ sep: "_", pad: 3, tokens: [{ type: "episode", on: true, value: "1", pre: "X" }] })).toThrow();
+  });
+});

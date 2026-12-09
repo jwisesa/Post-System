@@ -48,6 +48,7 @@ export const projects = ps.table("projects", {
   id: id(),
   name: text("name").notNull(),
   slug: text("slug").notNull().unique(),
+  code: text("code").notNull().default(""), // short project code used in file names (RDK); empty = not set
   productionType: text("production_type").notNull(),
   platforms: jsonb("platforms").$type<string[]>().notNull().default([]),
   unitCount: integer("unit_count"), // episodes or reels

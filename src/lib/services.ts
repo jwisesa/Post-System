@@ -113,13 +113,16 @@ export async function getProjectForUser(db: Db, userId: string, slug: string) {
   return row ?? null;
 }
 
-export type ProjectInput = { name: string; productionType: string; platforms: string[]; unitCount: number | null };
+export type ProjectInput = { name: string; productionType: string; platforms: string[]; unitCount: number | null; /** Short code for file names; leave undefined to keep the current one. */ code?: string };
+
+/** Letters and digits only, upper case, at most 8: it goes into file names. */
+export const cleanCode = (c: string) => pgSafe(c).toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 8);
 
 function cleanProject(input: ProjectInput): ProjectInput {
   const name = input.name.trim();
   if (!name) throw new InputError("Nama project wajib diisi.");
   const unitCount = input.unitCount && input.unitCount > 0 ? Math.floor(input.unitCount) : null;
-  return { name, productionType: input.productionType, platforms: input.platforms, unitCount };
+  return { name, productionType: input.productionType, platforms: input.platforms, unitCount, code: input.code === undefined ? undefined : cleanCode(input.code) };
 }
 
 export async function createProject(db: Db, userId: string, input: ProjectInput) {
@@ -147,9 +150,21 @@ export async function updateProject(db: Db, userId: string, projectId: string, i
     await tx.update(projects).set(data).where(eq(projects.id, projectId));
     await record(tx, {
       projectId, userId, entity: "project", entityId: projectId, action: "update", summary: "Mengubah info project",
-      before: { name: before.name, productionType: before.productionType, platforms: before.platforms, unitCount: before.unitCount },
+      before: { name: before.name, productionType: before.productionType, platforms: before.platforms, unitCount: before.unitCount, code: before.code },
       after: data,
     });
+  });
+}
+
+export async function setProjectCode(db: Db, userId: string, projectId: string, code: string) {
+  await requireRole(db, userId, projectId, "project.edit");
+  const clean = cleanCode(code);
+  if (!clean) throw new InputError("Kode project wajib diisi, huruf atau angka.");
+  await db.transaction(async (tx) => {
+    const [before] = await tx.select({ code: projects.code }).from(projects).where(eq(projects.id, projectId));
+    if (before?.code === clean) return;
+    await tx.update(projects).set({ code: clean }).where(eq(projects.id, projectId));
+    await record(tx, { projectId, userId, entity: "project", entityId: projectId, action: "update", summary: `Mengisi kode project "${clean}"`, before: { code: before?.code ?? "" }, after: { code: clean } });
   });
 }
 

@@ -51,7 +51,7 @@ export default async function Technical({ params, searchParams }: { params: Prom
         </>
       )}
       <Handover slug={slug} items={handover} contacts={[...new Set(team.flatMap((g) => g.contacts.map((c) => c.name)))]} canEdit={can(role, "asset.edit")} />
-      <NamingGenerator slug={slug} code={projectCode(project.name)} today={today()} saved={schemes} canEdit={edit} />
+      <NamingGenerator slug={slug} code={project.code} suggestion={projectCode(project.name)} today={today()} saved={schemes} canEdit={edit} />
     </div>
   );
 }

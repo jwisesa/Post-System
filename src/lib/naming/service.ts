@@ -3,13 +3,13 @@ import { z } from "zod";
 import type { Db } from "@/db/client";
 import { namingSchemes } from "@/db/schema";
 import { InputError, pgSafe, record, requireRole } from "../services";
-import { MAX_VALUE, SEPARATORS, TOKEN_TYPES, type Scheme, type TokenType } from "./naming";
+import { EPISODE_PREFIXES, MAX_VALUE, SEPARATORS, TOKEN_TYPES, type Scheme, type TokenType } from "./naming";
 
 export const MAX_SCHEMES = 30;
 const schema = z.object({
   sep: z.enum(SEPARATORS),
   pad: z.number().int().min(1).max(6),
-  tokens: z.array(z.object({ type: z.enum(TOKEN_TYPES as [TokenType, ...TokenType[]]), on: z.boolean(), value: z.string().max(MAX_VALUE) })).max(TOKEN_TYPES.length)
+  tokens: z.array(z.object({ type: z.enum(TOKEN_TYPES as [TokenType, ...TokenType[]]), on: z.boolean(), value: z.string().max(MAX_VALUE), pre: z.enum(EPISODE_PREFIXES).optional() })).max(TOKEN_TYPES.length)
     .refine((t) => new Set(t.map((x) => x.type)).size === t.length && t.some((x) => x.on)),
 });
 
@@ -17,7 +17,7 @@ export function cleanScheme(input: unknown): Scheme {
   const r = schema.safeParse(input);
   if (!r.success) throw new InputError("Skema nama tidak valid. Aktifkan minimal satu bagian.");
   // A saved scheme always uses the date of the day it is used.
-  return { ...r.data, tokens: r.data.tokens.map((t) => ({ ...t, value: t.type === "date" ? "" : pgSafe(t.value) })) };
+  return { ...r.data, tokens: r.data.tokens.map(({ pre, ...t }) => ({ ...t, ...(t.type === "episode" && pre ? { pre } : {}), value: t.type === "date" ? "" : pgSafe(t.value) })) };
 }
 
 export async function listSchemes(db: Db, projectId: string) {

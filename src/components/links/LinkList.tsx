@@ -5,21 +5,33 @@ import { Icon } from "@/components/ui/icons";
 
 type Row = { id: string; title: string; url: string; category: string; note: string };
 
-export function LinkList({ links }: { links: Row[] }) {
+const host = (url: string) => { try { return new URL(url).hostname.replace(/^www\./, ""); } catch { return url; } };
+
+/** One link as a tile: title, category and tags, note, site, Buka and Salin. `actions` is the editor row (LinkHub only). */
+export function LinkTile({ link: l, tags, actions }: { link: Row; tags?: React.ReactNode; actions?: React.ReactNode }) {
   return (
-    <ul className="rows">
-      {links.map((l) => (
-        <li key={l.id} className="flex flex-wrap items-center gap-2 py-2.5 text-sm">
-          <div className="min-w-0 flex-1 basis-48 break-words">
-            <span className="font-medium">{l.title}</span> <span className="tag">{l.category}</span>
-            {l.note && <p className="muted text-xs">{l.note}</p>}
-          </div>
-          <CopyButton text={l.url} label="Salin link" />
-          <a href={l.url} target="_blank" rel="noreferrer" className="btn-secondary">Buka <Icon name="external" /></a>
-        </li>
-      ))}
-    </ul>
+    <li className="flex min-w-0 flex-col gap-2 rounded-lg border border-[var(--line)] p-3 text-sm" data-link={l.title}>
+      <div className="min-w-0 flex-1 space-y-1">
+        <a href={l.url} target="_blank" rel="noreferrer" className="inline-flex max-w-full items-start gap-1 font-semibold underline-offset-2 hover:underline">
+          <span className="line-clamp-2 break-words">{l.title}</span><Icon name="external" />
+        </a>
+        <div className="flex flex-wrap gap-1"><span className="tag">{l.category}</span>{tags}</div>
+        {l.note && <p className="muted line-clamp-2 break-words text-xs">{l.note}</p>}
+        <p className="muted truncate text-xs" title={l.url}>{host(l.url)}</p>
+      </div>
+      <div className="flex gap-1">
+        <a href={l.url} target="_blank" rel="noreferrer" className="btn-secondary flex-1">Buka <Icon name="external" /></a>
+        <CopyButton text={l.url} label="Salin" className="btn-secondary" />
+      </div>
+      {actions}
+    </li>
   );
+}
+
+export const linkGrid = "grid gap-3 [grid-template-columns:repeat(auto-fill,minmax(15rem,1fr))]";
+
+export function LinkList({ links }: { links: Row[] }) {
+  return <ul className={linkGrid}>{links.map((l) => <LinkTile key={l.id} link={l} />)}</ul>;
 }
 
 const QUICK = 6;

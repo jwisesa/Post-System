@@ -18,6 +18,7 @@ function projectInput(f: FormData): s.ProjectInput {
     productionType: PRODUCTION_TYPES.some((t) => t.value === type) ? type : PRODUCTION_TYPES[0].value,
     platforms: f.getAll("platforms").map(String).filter((p) => PLATFORMS.includes(p)),
     unitCount: Number(str(f, "unitCount")) || null,
+    code: f.has("code") ? str(f, "code") : undefined,
   };
 }
 
