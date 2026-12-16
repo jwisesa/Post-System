@@ -170,3 +170,11 @@ export const SHOT_STATUSES = [
   { value: "approved", label: "Approved" },
 ] as const;
 export const shotStatus = (v: string) => SHOT_STATUSES.find((s) => s.value === v) ?? SHOT_STATUSES[0];
+
+/** [start, end) of each event in seconds of a reference video whose first frame is `startTc`. */
+export function eventRanges(events: EdlEvent[], fps: number, startTc: string): [number, number][] {
+  // 23.976 / 29.97 are typed rounded; frames are counted at the integer base but play at base * 1000/1001.
+  const real = Number.isInteger(fps) ? fps : (base(fps) * 1000) / 1001;
+  const at = (tc: string) => (tcToFrames(tc, fps) - tcToFrames(startTc, fps)) / real;
+  return events.map((e) => [at(e.recIn), at(e.recOut)]);
+}

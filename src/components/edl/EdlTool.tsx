@@ -7,6 +7,9 @@ import { pullListRows, shotInputs, toEdl, shotName, tcToFrames, vfxBreakdownRows
 import { parseTimeline } from "@/lib/edl/xml";
 import { toCsv } from "@/lib/schedule/csv";
 import { useToast } from "../ui/toast";
+import { VideoPanel, useVideoRef } from "./VideoRef";
+
+const NONE: Edl["events"] = [];
 
 export function download(name: string, text: string, type = "text/plain") {
   const a = document.createElement("a");
@@ -45,6 +48,7 @@ export function EdlTool({ slug, techFps, canSave }: { slug: string; techFps: str
   }
 
   const rate = Number(fps) || 24;
+  const video = useVideoRef(edl?.events ?? NONE, rate);
   const events = useMemo(() => (edl ? edl.events.filter((_, i) => picked.has(i)) : []), [edl, picked]);
   const opts = { fps: rate, handles, pattern, start, step };
   const order = new Map([...picked].sort((a, b) => a - b).map((i, n) => [i, n]));
@@ -103,16 +107,19 @@ export function EdlTool({ slug, techFps, canSave }: { slug: string; techFps: str
             {canSave && <button type="button" className="btn-secondary" disabled={!events.length || saving} onClick={save}><Icon name="plus" />Simpan ke shot tracker</button>}
           </div>
 
+          <VideoPanel {...video} event={edl.events[video.active]} picked={picked.has(video.active)} onToggle={() => toggle(video.active)} />
+
           <div className="overflow-x-auto">
             <table className="table text-sm tabular-nums">
-              <thead><tr className="text-xs">{["", "#", "Shot", "Reel", "Clip", "Trk", "Src In", "Src Out", "Rec In", "Rec Out", "Dur", "Retime", "Marker"].map((h, i) => <th key={i} className="px-2 py-1 text-start font-medium whitespace-nowrap">{h}</th>)}</tr></thead>
+              <thead><tr className="text-xs">{["", ...(video.url ? ["Frame"] : []), "#", "Shot", "Reel", "Clip", "Trk", "Src In", "Src Out", "Rec In", "Rec Out", "Dur", "Retime", "Marker"].map((h, i) => <th key={i} className="px-2 py-1 text-start font-medium whitespace-nowrap">{h}</th>)}</tr></thead>
               <tbody>
                 {edl.events.map((e, i) => {
                   const on = picked.has(i);
                   const shot = on && pattern.includes("#") ? shotName(pattern, order.get(i) ?? 0, start, step) : e.locator;
                   return (
-                    <tr key={i} className={`hoverable ${on ? "" : "muted"}`}>
+                    <tr key={i} className={`hoverable ${on ? "" : "muted"} ${i === video.active ? "bg-raised outline outline-2 -outline-offset-2 outline-current" : ""} ${video.url ? "cursor-pointer" : ""}`} onClick={video.url ? (ev) => { if (!(ev.target as HTMLElement).closest("input")) video.seek(i); } : undefined}>
                       <td className="px-2 py-1"><input type="checkbox" checked={on} onChange={() => toggle(i)} aria-label={`Pilih event ${e.num}`} /></td>
+                      {video.url && <td className="px-2 py-1"><button type="button" className="block w-24 overflow-hidden rounded bg-raised" aria-label={`Lihat event ${e.num} di video`}>{video.thumbs[i] ? /* eslint-disable-next-line @next/next/no-img-element */ <img src={video.thumbs[i]} alt="" className="block w-full" /> : <span className="block aspect-video" />}</button></td>}
                       {[e.num, shot, e.reel, e.clipName, e.track, e.srcIn, e.srcOut, e.recIn, e.recOut, String(tcToFrames(e.srcOut, rate) - tcToFrames(e.srcIn, rate)), e.retime, e.locatorColor].map((v, c) => <td key={c} className="px-2 py-1 whitespace-nowrap">{v}</td>)}
                     </tr>
                   );

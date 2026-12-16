@@ -142,3 +142,11 @@ it("writes an EDL that reads back: record kept without handles, relaid from 01:0
     ["00:00:00:00", "00:00:03:22", "01:00:03:00", "01:00:06:22"],
   ]);
 });
+
+it("maps record timecodes to seconds in a reference video", async () => {
+  const { eventRanges } = await import("@/lib/edl/edl");
+  const e = { recIn: "01:00:02:00", recOut: "01:00:05:12" } as Parameters<typeof eventRanges>[0][number];
+  expect(eventRanges([e], 24, "01:00:00:00")).toEqual([[2, 5.5]]);
+  expect(eventRanges([e], 24, "00:59:52:00")[0][0]).toBe(10);
+  expect(eventRanges([e], 23.976, "01:00:00:00")[0][0]).toBeCloseTo(2.002, 3);
+});
