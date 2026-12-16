@@ -17,11 +17,14 @@ bermarker VFX). Anda bisa mengunduhnya dan mengikuti langkah-langkahnya di proje
 6. [Frame rate dan handles](#6-frame-rate-dan-handles)
 7. [Memberi nama shot](#7-memberi-nama-shot)
 8. [Export](#8-export)
-9. [Shot tracker](#9-shot-tracker)
-10. [Import cut baru](#10-import-cut-baru)
-11. [Hak akses](#11-hak-akses)
-12. [Peringatan dan pesan error](#12-peringatan-dan-pesan-error)
-13. [Batasan saat ini](#13-batasan-saat-ini)
+9. [Video referensi](#9-video-referensi)
+10. [VFX notes dan marker](#10-vfx-notes-dan-marker)
+11. [Autosave, sesi, dan link untuk tim](#11-autosave-sesi-dan-link-untuk-tim)
+12. [Shot tracker](#12-shot-tracker)
+13. [Import cut baru](#13-import-cut-baru)
+14. [Hak akses](#14-hak-akses)
+15. [Peringatan dan pesan error](#15-peringatan-dan-pesan-error)
+16. [Batasan saat ini](#16-batasan-saat-ini)
 
 ---
 
@@ -61,7 +64,7 @@ Supaya hasilnya lengkap:
 
 ## 3. Import file
 
-Klik **Choose File** dan pilih file timeline. Tabel event dan pengaturan langsung muncul.
+Klik **Pilih file EDL atau sesi** dan pilih file timeline, atau seret filenya ke kotak itu. Tabel event dan pengaturan langsung muncul.
 
 ![Setelah import contoh.edl](tool-edl/02-import.jpg)
 
@@ -71,7 +74,7 @@ Yang terjadi saat import:
 - **Event bermarker otomatis tercentang.** Jika tidak ada satu pun marker, semua event tercentang.
 - **Frame rate** diisi dari Technical Page. Untuk XML dan FCPXML, frame rate diambil dari file itu sendiri.
 
-Untuk mengganti file, klik **Choose File** lagi. Pilihan dan tabel diganti dengan isi file baru.
+Untuk mengganti file, klik tombol yang sama lagi. Pilihan dan tabel diganti dengan isi file baru.
 
 ## 4. Membaca tabel event
 
@@ -90,6 +93,8 @@ Satu baris adalah satu event (potongan clip) di timeline.
 | Dur | Durasi dalam frame |
 | Retime | Terisi jika event di-retime (mis. `048.0 fps`, `50%`) |
 | Marker | Warna marker (`RED`, `BLUE`, ...) |
+| VFX notes | Scope of work yang Anda isi untuk shot itu |
+| Frame | Thumbnail shot, muncul setelah video referensi dibuka |
 
 Baris yang tidak dicentang tampil lebih pucat.
 
@@ -198,7 +203,77 @@ FCM: NON-DROP FRAME
 
 Kedua CSV memakai format yang langsung terbuka di Excel dan Google Sheets.
 
-## 9. Shot tracker
+## 9. Video referensi
+
+Buka offline cut di samping daftar event, supaya shot VFX bisa ditandai sambil melihat gambarnya. Klik
+**Buka video referensi** setelah file EDL terbuka. Video diputar di device Anda dan **tidak diunggah**.
+
+### Format video
+
+Video diputar oleh browser, jadi tidak semua codec bisa dibuka.
+
+| Format | Chrome / Edge | Safari di Mac | Safari di iPad |
+|---|---|---|---|
+| MP4 atau MOV, **H.264** | Bisa | Bisa | Bisa |
+| MOV **ProRes** | **Tidak bisa** | Umumnya bisa | Tidak bisa diandalkan |
+
+Jika offline cut Anda ProRes, convert dulu ke H.264. Setting yang disarankan:
+
+- MP4, H.264, 1080p (atau 720p untuk device yang pas-pasan), 8–12 Mbps
+- Keyframe tiap 6–12 frame, supaya lompat antar shot cepat
+- Audio AAC, frame rate sama dengan timeline
+
+Dengan ffmpeg:
+
+```
+ffmpeg -i input.mov -vf scale=-2:1080 -c:v libx264 -b:v 10M -g 12 -pix_fmt yuv420p -c:a aac -movflags +faststart offline.mp4
+```
+
+### Menyamakan timecode
+
+Tool menganggap frame pertama video berada di awal jam EDL (mis. `01:00:00:00`). Jika video punya slate atau
+countdown di depan, ubah **Video mulai di TC** ke timecode frame pertama video, mis. `00:59:52:00`.
+
+### Kontrol
+
+| Yang ingin dilakukan | Tombol | Keyboard |
+|---|---|---|
+| Play / pause | Tombol play di video | Spasi |
+| Maju atau mundur 1 frame | **+1 fr** / **−1 fr** | `→` / `←` |
+| Pindah shot | **Shot berikutnya** / **Shot sebelumnya** | `↓` / `↑` |
+| Lompat ke shot tertentu | Klik barisnya di tabel, atau klik timeline di bawah video | |
+| Putar satu shot berulang | **Loop shot** (klik lagi untuk berhenti) | |
+| Centang shot yang sedang tampil | **Tandai shot ini** | `M` |
+
+Timeline di bawah video menunjukkan semua cut point. Blok hijau adalah shot yang dicentang, titik merah marker
+dari EDL, titik biru marker yang Anda tambahkan di player. Tiap baris tabel juga mendapat thumbnail.
+
+## 10. VFX notes dan marker
+
+- **VFX notes / scope** diisi di bawah video untuk shot yang sedang tampil, atau langsung di kolom **VFX notes**
+  pada tabel. Klik chip (Cleanup, Wire removal, Comp, dan lainnya) atau ketik sendiri. Shot yang diberi notes
+  otomatis tercentang.
+- **Marker** untuk catatan di satu frame: pause di frame itu, tulis catatan, klik **Tambah marker**.
+- Notes dan marker ikut ke **Scope of Work** di VFX Breakdown CSV dan VFX PDF, ke kolom Comments di Pull List
+  CSV, dan ke shot tracker saat disimpan. Notes tidak ditulis ke file `.edl` hasil export.
+- **VFX PDF** membuat daftar shot terpilih dengan thumbnail, timecode, dan scope, lalu membuka dialog print
+  (pilih Save as PDF). Buka video dulu supaya ada gambarnya. Jika thumbnail belum lengkap, tool meminta Anda
+  menekan tombolnya sekali lagi. Izinkan pop-up jika browser memblokir tab baru.
+
+## 11. Autosave, sesi, dan link untuk tim
+
+- **Autosave.** EDL terakhir beserta centang, notes, dan marker tersimpan di browser ini dan muncul lagi setelah
+  refresh. Video perlu dibuka ulang. Hanya satu EDL terakhir yang disimpan.
+- **Simpan sesi** mengunduh satu file `.json` berisi EDL, centang, notes, dan marker. Kirim ke rekan; mereka
+  membukanya lewat **Pilih file EDL atau sesi**. Video tidak ikut di dalamnya. Simpan sesi dulu sebelum pindah
+  ke reel lain jika notes-nya masih diperlukan.
+- **Link untuk tim conform atau VFX.** Di halaman **Akses**, buat link view-only dan centang **Tool EDL (tanpa
+  shot tracker)**. Pemegang link bisa memakai tool ini tanpa login. Shot tracker tidak ikut terbagi, dan hasil
+  kerja mereka tersimpan di device mereka sendiri.
+- **EDL panjang.** Tabel menampilkan 100 baris per halaman; pencarian dan filter **Hanya yang ditandai** berlaku
+  ke semua event. Tool sudah dicoba dengan EDL 120 menit berisi 2.500 shot.
+
+## 12. Shot tracker
 
 Klik **Simpan ke shot tracker** untuk menyimpan shot terpilih ke project. Notifikasi menampilkan jumlah
 shot baru, yang diperbarui, dan yang dilewati karena tidak bernama.
@@ -227,7 +302,7 @@ Aturan saat menyimpan:
 - **Nama shot unik per project.** Jika dua shot terpilih bernama sama, penyimpanan ditolak; pakai pola nama
   supaya unik.
 
-## 10. Import cut baru
+## 13. Import cut baru
 
 Saat editor mengirim cut baru, import file barunya dan simpan lagi dengan **nama shot yang sama**.
 
@@ -242,7 +317,7 @@ shot yang ditambah atau dibuang di cut baru. Untuk nama yang stabil antar cut, t
 
 Shot yang sudah tidak ada di cut baru tidak dihapus otomatis; hapus sendiri dari tracker jika perlu.
 
-## 11. Hak akses
+## 14. Hak akses
 
 | Tindakan | Supervisor | Assistant |
 |---|---|---|
@@ -251,7 +326,7 @@ Shot yang sudah tidak ada di cut baru tidak dihapus otomatis; hapus sendiri dari
 | Ubah status, vendor, versi | ✓ | ✓ |
 | Hapus shot dari tracker | ✓ | — |
 
-## 12. Peringatan dan pesan error
+## 15. Peringatan dan pesan error
 
 ![Peringatan frame rate berbeda dari Technical Page](tool-edl/04-peringatan.jpg)
 
@@ -265,7 +340,7 @@ Shot yang sudah tidak ada di cut baru tidak dihapus otomatis; hapus sendiri dari
 | Tidak ada shot bernama. ... | Semua shot terpilih tanpa nama | Isi pola nama atau beri marker |
 | Nama shot ganda: "...". | Dua shot terpilih bernama sama | Pakai pola nama supaya unik |
 
-## 13. Batasan saat ini
+## 16. Batasan saat ini
 
 - **Drop-frame**: perhitungan timecode selalu non-drop. Untuk 24, 25, dan 23.976 fps ini tidak berpengaruh.
 - **Transisi**: export EDL menulis semua event sebagai cut di track `V`; dissolve dan wipe tidak dibawa.
