@@ -70,7 +70,7 @@ function ImportTab({ slug, item, own, onDone }: { slug: string; item: Item; own:
       ) : (
         <label>
           <span>File feedback (Frame.io, Vimeo, Resolve, Premiere, Avid)</span>
-          <input type="file" accept=".csv,.txt,.edl,.tsv" onChange={async (e) => { const f = e.target.files?.[0]; if (f) reset(decodeText(await f.arrayBuffer()), f.name); }} />
+          <input type="file" onChange={async (e) => { const f = e.target.files?.[0]; if (f) reset(decodeText(await f.arrayBuffer()), f.name); }} />
         </label>
       )}
       {a.table && (

@@ -117,5 +117,9 @@ describe("naming-only view link", () => {
     const none = await s.createShareLink(db, sup, P, "lain", { sections: ["technical"] });
     expect((await s.getViewerData(db, only.token))!.naming.code).toBe("RDK");
     expect((await s.getViewerData(db, none.token))!.naming).toEqual({ code: "", schemes: [] });
+    await s.updateTechSpec(db, sup, P, { frameRate: "25" });
+    const edl = await s.createShareLink(db, sup, P, "edl", { sections: ["edl"] });
+    expect((await s.getViewerData(db, edl.token))!.edlFps).toBe("25");
+    expect((await s.getViewerData(db, none.token))!.edlFps).toBe("");
   });
 });

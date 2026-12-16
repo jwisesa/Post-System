@@ -67,7 +67,7 @@ export function EdlTool({ slug, techFps, canSave }: { slug: string; techFps: str
         onDrop={(e) => { e.preventDefault(); load(e.dataTransfer.files?.[0]); }}
       >
         <label className="btn-secondary cursor-pointer has-[:focus-visible]:outline-2">
-          <input type="file" className="sr-only" accept=".edl,.xml,.fcpxml,.txt" onChange={(e) => load(e.target.files?.[0])} />
+          <input type="file" className="sr-only" onChange={(e) => load(e.target.files?.[0])} />
           Pilih file EDL
         </label>
         <span className="text-[13px] text-ink-2">atau seret file ke sini: EDL (CMX3600), FCP7 XML, FCPXML. Dibaca di browser, tidak diunggah.</span>
