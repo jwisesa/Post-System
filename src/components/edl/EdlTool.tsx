@@ -53,6 +53,7 @@ export function EdlTool({ slug, techFps, canSave }: { slug: string; techFps: str
   const [text, setText] = useState("");
   const [query, setQuery] = useState("");
   const [onlyPicked, setOnlyPicked] = useState(false);
+  const [page, setPage] = useState(0);
 
   function restore(s: Session) {
     let next: Edl;
@@ -74,7 +75,10 @@ export function EdlTool({ slug, techFps, canSave }: { slug: string; techFps: str
   useEffect(() => {
     if (!session) return;
     // ponytail: one autosaved session per project and device, in localStorage (~5 MB); IndexedDB if big XMLs need it
-    try { localStorage.setItem(storeKey, JSON.stringify(session)); } catch { /* full or blocked: the session file still works */ }
+    const write = () => { try { localStorage.setItem(storeKey, JSON.stringify(session)); } catch { /* full or blocked: the session file still works */ } };
+    const t = setTimeout(write, 400); // not on every keystroke: the session holds the whole EDL text
+    window.addEventListener("pagehide", write);
+    return () => { clearTimeout(t); window.removeEventListener("pagehide", write); };
   }, [session, storeKey]);
 
   async function load(f: File | undefined) {
@@ -112,9 +116,28 @@ export function EdlTool({ slug, techFps, canSave }: { slug: string; techFps: str
 
   function pdf() {
     const idx = [...picked].sort((a, b) => a - b);
+    const missing = url ? idx.filter((i) => video.thumbs[i] === undefined) : [];
+    if (missing.length) {
+      setWanted(idx);
+      return toast({ message: `Menyiapkan ${missing.length} thumbnail. Tekan VFX PDF lagi setelah gambarnya lengkap.` });
+    }
     if (!printBreakdown(`VFX Breakdown ${file}`, vfxBreakdownRows(events, opts), idx.map((i) => video.thumbs[i] ?? ""))) toast({ message: "Browser memblokir tab baru. Izinkan pop-up untuk situs ini, lalu coba lagi.", tone: "error" });
   }
   const q = query.trim().toLowerCase();
+  const shotOf = (i: number) => (picked.has(i) && pattern.includes("#") ? shotName(pattern, order.get(i) ?? 0, start, step) : edl!.events[i].locator);
+  const rows = all.filter((i) => (!onlyPicked || picked.has(i)) && (!q || [edl!.events[i].num, shotOf(i), edl!.events[i].reel, edl!.events[i].clipName, edl!.events[i].locator, notes[i] ?? ""].join(" ").toLowerCase().includes(q)));
+  // ponytail: 100 rows per page instead of a virtualised table; a feature-length EDL has thousands of events
+  const PAGE = 100;
+  const pages = Math.max(1, Math.ceil(rows.length / PAGE));
+  const at = Math.min(page, pages - 1);
+  const shown = rows.slice(at * PAGE, at * PAGE + PAGE);
+  const shownKey = shown.join();
+  const { setWanted, active, url } = video;
+  useEffect(() => { setWanted(shownKey ? shownKey.split(",").map(Number) : []); }, [shownKey, setWanted]);
+  // follow the playhead to the page that holds the current shot
+  useEffect(() => { const n = rows.indexOf(active); if (n >= 0) setPage(Math.floor(n / PAGE));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [active]);
 
   async function save() {
     setSaving(true);
@@ -181,11 +204,10 @@ export function EdlTool({ slug, techFps, canSave }: { slug: string; techFps: str
             <table className="table text-sm tabular-nums">
               <thead><tr className="text-xs">{["", ...(video.url ? ["Frame"] : []), "#", "Shot", "VFX notes", "Reel", "Clip", "Trk", "Src In", "Src Out", "Rec In", "Rec Out", "Dur", "Retime", "Marker"].map((h, i) => <th key={i} className="px-2 py-1 text-start font-medium whitespace-nowrap">{h}</th>)}</tr></thead>
               <tbody>
-                {edl.events.map((e, i) => {
+                {shown.map((i) => {
+                  const e = edl.events[i];
                   const on = picked.has(i);
-                  const shot = on && pattern.includes("#") ? shotName(pattern, order.get(i) ?? 0, start, step) : e.locator;
-                  if (onlyPicked && !on) return null;
-                  if (q && ![e.num, shot, e.reel, e.clipName, e.locator, notes[i] ?? ""].join(" ").toLowerCase().includes(q)) return null;
+                  const shot = shotOf(i);
                   return (
                     <tr key={i} className={`hoverable ${on ? "" : "muted"} ${i === video.active ? "bg-raised outline outline-2 -outline-offset-2 outline-current" : ""} ${video.url ? "cursor-pointer" : ""}`} onClick={video.url ? (ev) => { if (!(ev.target as HTMLElement).closest("input, td[data-note]")) video.seek(i); } : undefined}>
                       <td className="px-2 py-1"><input type="checkbox" checked={on} onChange={() => toggle(i)} aria-label={`Pilih event ${e.num}`} /></td>
@@ -199,6 +221,13 @@ export function EdlTool({ slug, techFps, canSave }: { slug: string; techFps: str
               </tbody>
             </table>
           </div>
+          {pages > 1 && (
+            <div className="flex flex-wrap items-center gap-2">
+              <button type="button" className="btn-secondary" disabled={at === 0} onClick={() => setPage(at - 1)}>Sebelumnya</button>
+              <span className="text-sm tabular-nums">Baris {at * PAGE + 1}–{at * PAGE + shown.length} dari {rows.length}</span>
+              <button type="button" className="btn-secondary" disabled={at >= pages - 1} onClick={() => setPage(at + 1)}>Berikutnya</button>
+            </div>
+          )}
         </>
       )}
     </div>

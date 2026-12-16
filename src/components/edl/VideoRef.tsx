@@ -24,6 +24,9 @@ export function useVideoRef(events: EdlEvent[], fps: number, startTc: string) {
   const [time, setTime] = useState(0);
   const [loop, setLoop] = useState<number | null>(null);
   const [thumbs, setThumbs] = useState<string[]>([]);
+  // Thumbnails are made only for the events asked for: a feature has thousands, the table shows 100.
+  const [wanted, setWanted] = useState<number[]>([]);
+  const cache = useRef({ url: "", ranges: null as unknown, out: [] as string[] });
   // An EDL usually starts on a full hour (01:00:00:00), and so does the offline cut.
   const firstHour = useMemo(() => `${(events.map((e) => e.recIn).sort()[0] ?? "00").slice(0, 2)}:00:00:00`, [events]);
   const start = /^\d{2}:\d{2}:\d{2}:\d{2}$/.test(startTc) ? startTc : firstHour;
@@ -32,8 +35,10 @@ export function useVideoRef(events: EdlEvent[], fps: number, startTc: string) {
   useEffect(() => () => { if (url) URL.revokeObjectURL(url); }, [url]);
 
   useEffect(() => {
-    setThumbs([]);
-    if (!url || !ranges.length) return;
+    if (cache.current.url !== url || cache.current.ranges !== ranges) { cache.current = { url, ranges, out: [] }; setThumbs([]); }
+    const out = cache.current.out;
+    const todo = wanted.filter((i) => out[i] === undefined && ranges[i]);
+    if (!url || !todo.length) return;
     let stop = false;
     const v = document.createElement("video");
     v.muted = true; v.playsInline = true; v.preload = "auto";
@@ -46,21 +51,21 @@ export function useVideoRef(events: EdlEvent[], fps: number, startTc: string) {
       if (!(await ready) || !v.videoWidth) return;
       const c = document.createElement("canvas");
       c.width = 320; c.height = Math.round((320 * v.videoHeight) / v.videoWidth);
-      const out: string[] = [];
-      // ponytail: one seek per event, sequential; make it lazy (visible rows only) if long reels are slow
-      for (const [i, [a, b]] of ranges.entries()) {
+      for (const [n, i] of todo.entries()) {
         if (stop) return;
-        const t = (a + b) / 2;
-        out[i] = "";
-        if (t < 0 || t > v.duration) continue;
+        const t = (ranges[i][0] + ranges[i][1]) / 2;
+        if (t < 0 || t > v.duration) { out[i] = ""; continue; }
         const seeked = onceEvent(v, "seeked");
         v.currentTime = t;
-        if (await seeked) { c.getContext("2d")!.drawImage(v, 0, 0, c.width, c.height); out[i] = c.toDataURL("image/jpeg", 0.7); }
-        if (!stop) setThumbs([...out]);
+        const ok = await seeked;
+        if (stop) return;
+        out[i] = "";
+        if (ok) { c.getContext("2d")!.drawImage(v, 0, 0, c.width, c.height); out[i] = c.toDataURL("image/jpeg", 0.7); }
+        if (n % 8 === 7 || n === todo.length - 1) setThumbs([...out]);
       }
     })().finally(() => v.remove());
     return () => { stop = true; v.remove(); };
-  }, [url, ranges]);
+  }, [url, ranges, wanted]);
 
   const active = url ? ranges.findIndex(([a, b]) => time >= a && time < b) : -1;
   const go = useCallback((t: number) => {
@@ -78,7 +83,7 @@ export function useVideoRef(events: EdlEvent[], fps: number, startTc: string) {
   };
 
   return {
-    player, url, thumbs, time, ranges, start, firstHour, active, loop, setLoop, setTime, go, seek,
+    player, url, thumbs, setWanted, time, ranges, start, firstHour, active, loop, setLoop, setTime, go, seek,
     open: (f: File | undefined) => { if (f) { setTime(0); setLoop(null); setUrl(URL.createObjectURL(f)); } },
     close: () => setUrl(""),
     frame: (d: number) => go((Math.floor((player.current?.currentTime ?? 0) * realRate(fps)) + d + 0.5) / realRate(fps)),
@@ -104,6 +109,17 @@ type PanelProps = Omit<State, "player"> & {
 function CutStrip({ events, ranges, fps, start, time, duration, picked, player, setTime, markers }: PanelProps & { duration: number }) {
   const pct = (t: number) => `${(Math.min(Math.max(t, 0), duration) / duration) * 100}%`;
   const dot = "absolute size-2.5 -translate-x-1/2 rounded-full ring-1 ring-white";
+  const blocks = useMemo(() => events.map((e, i) => {
+    const [a, b] = ranges[i] ?? [0, 0];
+    const [m] = e.locator ? eventRanges([{ ...e, recIn: e.locatorTc ?? e.recIn }], fps, start)[0] : [-1];
+    return (
+      <span key={i}>
+        <span className={`absolute inset-y-0 border-s border-current ${picked.has(i) ? "bg-emerald-600/30" : ""}`} style={{ left: pct(a), width: `calc(${pct(b)} - ${pct(a)})` }} />
+        {e.locator && <span className={`${dot} top-1 bg-red-600`} style={{ left: pct(m >= a && m < b ? m : a) }} title={e.locator} />}
+      </span>
+    );
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }), [events, ranges, fps, start, duration, picked]);
   return (
     <div
       className="relative h-9 cursor-pointer touch-none overflow-hidden rounded-md border border-line-strong"
@@ -115,16 +131,7 @@ function CutStrip({ events, ranges, fps, start, time, duration, picked, player, 
         setTime(player.current.currentTime);
       }}
     >
-      {events.map((e, i) => {
-        const [a, b] = ranges[i] ?? [0, 0];
-        const [m] = e.locator ? eventRanges([{ ...e, recIn: e.locatorTc ?? e.recIn }], fps, start)[0] : [-1];
-        return (
-          <span key={i}>
-            <span className={`absolute inset-y-0 border-s border-current ${picked.has(i) ? "bg-emerald-600/30" : ""}`} style={{ left: pct(a), width: `calc(${pct(b)} - ${pct(a)})` }} />
-            {e.locator && <span className={`${dot} top-1 bg-red-600`} style={{ left: pct(m >= a && m < b ? m : a) }} title={e.locator} />}
-          </span>
-        );
-      })}
+      {blocks}
       {markers.map((m, i) => <span key={`m${i}`} className={`${dot} bottom-1 bg-blue-600`} style={{ left: pct((m.f - tcToFrames(start, fps)) / realRate(fps)) }} title={m.note} />)}
       <span className="pointer-events-none absolute inset-y-0 w-0.5 bg-amber-500" style={{ left: pct(time) }} />
     </div>
