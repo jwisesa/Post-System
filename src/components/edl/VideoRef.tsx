@@ -1,8 +1,11 @@
 "use client";
 // Reference video for the EDL tool. The file is played from an object URL: it never leaves the device.
 
-import { useEffect, useMemo, useRef, useState, type RefObject } from "react";
-import { eventRanges, type EdlEvent } from "@/lib/edl/edl";
+import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from "react";
+import { eventRanges, framesToTc, tcToFrames, type EdlEvent } from "@/lib/edl/edl";
+import { markersIn, toggleTerm, type Marker } from "@/lib/edl/session";
+
+const SCOPES = ["Cleanup", "Wire removal", "Comp", "Sky replacement", "Screen insert", "Set extension"];
 
 const onceEvent = (v: HTMLVideoElement, name: string, ms = 5000) =>
   new Promise<boolean>((resolve) => {
@@ -12,11 +15,14 @@ const onceEvent = (v: HTMLVideoElement, name: string, ms = 5000) =>
     v.addEventListener(name, yes);
   });
 
-export function useVideoRef(events: EdlEvent[], fps: number) {
+/** Frames are counted at the integer base but 23.976 / 29.97 play at base * 1000/1001. */
+const realRate = (fps: number) => (Number.isInteger(fps) ? fps : (Math.round(fps) * 1000) / 1001);
+
+export function useVideoRef(events: EdlEvent[], fps: number, startTc: string) {
   const player = useRef<HTMLVideoElement>(null);
   const [url, setUrl] = useState("");
-  const [startTc, setStartTc] = useState("");
   const [time, setTime] = useState(0);
+  const [loop, setLoop] = useState<number | null>(null);
   const [thumbs, setThumbs] = useState<string[]>([]);
   // An EDL usually starts on a full hour (01:00:00:00), and so does the offline cut.
   const firstHour = useMemo(() => `${(events.map((e) => e.recIn).sort()[0] ?? "00").slice(0, 2)}:00:00:00`, [events]);
@@ -39,35 +45,48 @@ export function useVideoRef(events: EdlEvent[], fps: number) {
       v.src = url; v.load();
       if (!(await ready) || !v.videoWidth) return;
       const c = document.createElement("canvas");
-      c.width = 160; c.height = Math.round((160 * v.videoHeight) / v.videoWidth);
+      c.width = 320; c.height = Math.round((320 * v.videoHeight) / v.videoWidth);
       const out: string[] = [];
-      // ponytail: one seek per event, sequential; make it lazy (visible rows only) if long reels are slow on iPad
+      // ponytail: one seek per event, sequential; make it lazy (visible rows only) if long reels are slow
       for (const [i, [a, b]] of ranges.entries()) {
         if (stop) return;
         const t = (a + b) / 2;
-        if (t < 0 || t > v.duration) { out[i] = ""; continue; }
+        out[i] = "";
+        if (t < 0 || t > v.duration) continue;
         const seeked = onceEvent(v, "seeked");
         v.currentTime = t;
-        out[i] = "";
-        if (await seeked) { c.getContext("2d")!.drawImage(v, 0, 0, c.width, c.height); out[i] = c.toDataURL("image/jpeg", 0.6); }
+        if (await seeked) { c.getContext("2d")!.drawImage(v, 0, 0, c.width, c.height); out[i] = c.toDataURL("image/jpeg", 0.7); }
         if (!stop) setThumbs([...out]);
       }
     })().finally(() => v.remove());
     return () => { stop = true; v.remove(); };
   }, [url, ranges]);
 
+  const active = url ? ranges.findIndex(([a, b]) => time >= a && time < b) : -1;
+  const go = useCallback((t: number) => {
+    const v = player.current;
+    if (!v) return;
+    v.pause();
+    v.currentTime = Math.max(0, t);
+    setTime(v.currentTime);
+  }, []);
+  const seek = (i: number) => {
+    if (!url || !ranges[i]) return;
+    if (loop !== null) setLoop(i);
+    // half a frame in, so rounding never lands on the previous shot
+    go(ranges[i][0] + 0.5 / fps);
+  };
+
   return {
-    player, url, thumbs, time, ranges, start, startTc: startTc || firstHour, setStartTc, setTime,
-    active: url ? ranges.findIndex(([a, b]) => time >= a && time < b) : -1,
-    open: (f: File | undefined) => { if (f) { setTime(0); setUrl(URL.createObjectURL(f)); } },
+    player, url, thumbs, time, ranges, start, firstHour, active, loop, setLoop, setTime, go, seek,
+    open: (f: File | undefined) => { if (f) { setTime(0); setLoop(null); setUrl(URL.createObjectURL(f)); } },
     close: () => setUrl(""),
-    seek: (i: number) => {
-      const v = player.current;
-      if (!v || !url) return;
-      v.pause();
-      // half a frame in, so rounding never lands on the previous shot
-      v.currentTime = Math.max(0, ranges[i][0] + 0.5 / fps);
-      setTime(v.currentTime);
+    frame: (d: number) => go((Math.floor((player.current?.currentTime ?? 0) * realRate(fps)) + d + 0.5) / realRate(fps)),
+    shot: (d: number) => {
+      const now = player.current?.currentTime ?? 0;
+      const order = ranges.map((r, i) => [r[0], i]).sort((a, b) => a[0] - b[0]);
+      const at = order.filter(([a]) => a <= now).length - 1;
+      seek(order[Math.min(Math.max(at + d, 0), order.length - 1)]?.[1] ?? 0);
     },
   };
 }
@@ -76,16 +95,19 @@ type State = ReturnType<typeof useVideoRef>;
 
 type PanelProps = Omit<State, "player"> & {
   player: RefObject<HTMLVideoElement | null>; events: EdlEvent[]; fps: number; picked: Set<number>;
+  startTc: string; setStartTc: (v: string) => void;
   onToggle: () => void; scope: string; onScope: (v: string) => void;
+  markers: Marker[]; setMarkers: (m: Marker[]) => void;
 };
 
-/** Every cut of the EDL over the video's duration: one block per event, a dot per marker. Tap to seek. */
-function CutStrip({ events, ranges, fps, start, time, duration, picked, player, setTime }: PanelProps & { duration: number }) {
+/** Every cut of the EDL over the video's duration: a block per event, red dots for EDL markers, blue for added ones. */
+function CutStrip({ events, ranges, fps, start, time, duration, picked, player, setTime, markers }: PanelProps & { duration: number }) {
   const pct = (t: number) => `${(Math.min(Math.max(t, 0), duration) / duration) * 100}%`;
+  const dot = "absolute size-2.5 -translate-x-1/2 rounded-full ring-1 ring-white";
   return (
     <div
       className="relative h-9 cursor-pointer touch-none overflow-hidden rounded-md border border-line-strong"
-      title="Cut point dan marker. Tap untuk lompat."
+      title="Cut point dan marker. Klik untuk lompat."
       onPointerDown={(ev) => {
         if (!player.current) return;
         const r = ev.currentTarget.getBoundingClientRect();
@@ -99,27 +121,58 @@ function CutStrip({ events, ranges, fps, start, time, duration, picked, player, 
         return (
           <span key={i}>
             <span className={`absolute inset-y-0 border-s border-current ${picked.has(i) ? "bg-emerald-600/30" : ""}`} style={{ left: pct(a), width: `calc(${pct(b)} - ${pct(a)})` }} />
-            {e.locator && <span className="absolute top-1 size-2.5 -translate-x-1/2 rounded-full bg-red-600 ring-1 ring-white" style={{ left: pct(m >= a && m < b ? m : a) }} title={e.locator} />}
+            {e.locator && <span className={`${dot} top-1 bg-red-600`} style={{ left: pct(m >= a && m < b ? m : a) }} title={e.locator} />}
           </span>
         );
       })}
+      {markers.map((m, i) => <span key={`m${i}`} className={`${dot} bottom-1 bg-blue-600`} style={{ left: pct((m.f - tcToFrames(start, fps)) / realRate(fps)) }} title={m.note} />)}
       <span className="pointer-events-none absolute inset-y-0 w-0.5 bg-amber-500" style={{ left: pct(time) }} />
     </div>
   );
 }
 
 export function VideoPanel(props: PanelProps) {
-  const { url, player, startTc, setStartTc, setTime, close, open, events, active, picked, onToggle, scope, onScope } = props;
+  const { url, player, time, fps, start, startTc, setStartTc, setTime, go, frame, shot, loop, setLoop, ranges, close, open, events, active, picked, onToggle, scope, onScope, markers, setMarkers } = props;
   const event = events[active];
   const [error, setError] = useState(false);
   const [duration, setDuration] = useState(0);
+  const [markerNote, setMarkerNote] = useState("");
+
   useEffect(() => {
     if (!url) return;
     let id = 0;
-    const tick = () => { if (player.current) setTime(player.current.currentTime); id = requestAnimationFrame(tick); };
+    const tick = () => {
+      const v = player.current;
+      if (v) {
+        const r = loop === null ? undefined : ranges[loop];
+        if (r && (v.ended || (!v.paused && v.currentTime >= r[1]))) { v.currentTime = Math.max(0, r[0]); void v.play(); }
+        setTime(v.currentTime);
+      }
+      id = requestAnimationFrame(tick);
+    };
     tick();
     return () => cancelAnimationFrame(id);
-  }, [url, player, setTime]);
+  }, [url, player, setTime, loop, ranges]);
+
+  const keys = useRef<(e: KeyboardEvent) => void>(() => {});
+  keys.current = (e) => {
+    const v = player.current;
+    if (!v || !v.offsetParent || e.metaKey || e.ctrlKey || e.altKey) return;
+    if ((e.target as HTMLElement).closest?.("input, textarea, select, button, video, [role=tab], [contenteditable]")) return;
+    const act = ({
+      " ": () => void (v.paused ? v.play() : v.pause()),
+      ArrowLeft: () => frame(-1), ArrowRight: () => frame(1),
+      ArrowUp: () => shot(-1), ArrowDown: () => shot(1),
+      m: () => event && onToggle(), M: () => event && onToggle(),
+    } as Record<string, () => void>)[e.key];
+    if (act) { e.preventDefault(); act(); }
+  };
+  useEffect(() => {
+    if (!url) return;
+    const h = (e: KeyboardEvent) => keys.current(e);
+    window.addEventListener("keydown", h);
+    return () => window.removeEventListener("keydown", h);
+  }, [url]);
 
   if (!url) return (
     <div className="flex flex-wrap items-center gap-3">
@@ -130,15 +183,55 @@ export function VideoPanel(props: PanelProps) {
       <span className="text-[13px] text-ink-2">Offline cut (MP4 atau MOV H.264). Diputar di device ini, tidak diunggah.</span>
     </div>
   );
+
+  const nowFrame = tcToFrames(start, fps) + Math.floor(time * realRate(fps));
+  const addMarker = () => {
+    setMarkers([...markers, { f: nowFrame, note: markerNote.trim() }]);
+    setMarkerNote("");
+    if (event && !picked.has(active)) onToggle();
+  };
+  const here = event ? markersIn(event, markers, fps) : [];
+  const terms = scope.toLowerCase().split(",").map((t) => t.trim());
   return (
-    <div className="sticky top-0 z-10 space-y-2 rounded-lg border border-line-strong bg-raised p-2">
-      <video ref={player} src={url} controls playsInline muted={false} onError={() => setError(true)} onLoadedMetadata={(e) => setDuration(e.currentTarget.duration)} className="max-h-[40vh] w-full rounded-md bg-black" />
+    <div className="sticky top-0 z-10 max-h-[92dvh] space-y-2 overflow-y-auto rounded-lg border border-line-strong bg-raised p-2">
+      <video ref={player} src={url} controls playsInline muted={false} onError={() => setError(true)} onLoadedMetadata={(e) => setDuration(e.currentTarget.duration)} className="max-h-[36vh] w-full rounded-md bg-black" />
       {error && <p className="tag tag-danger">Video ini tidak bisa diputar di browser. Export ulang sebagai MP4 H.264.</p>}
       {duration > 0 && Number.isFinite(duration) && <CutStrip {...props} duration={duration} />}
+      <div className="flex flex-wrap items-center gap-2">
+        <output className="font-mono text-2xl font-medium tabular-nums" aria-label="Timecode">{framesToTc(nowFrame, fps)}</output>
+        <span className="grow" />
+        <button type="button" className="btn-secondary" onClick={() => shot(-1)}>Shot sebelumnya</button>
+        <button type="button" className="btn-secondary" onClick={() => frame(-1)} aria-label="Mundur 1 frame">−1 fr</button>
+        <button type="button" className="btn-secondary" onClick={() => frame(1)} aria-label="Maju 1 frame">+1 fr</button>
+        <button type="button" className="btn-secondary" onClick={() => shot(1)}>Shot berikutnya</button>
+        <button type="button" className={loop === null ? "btn-secondary" : "btn"} aria-pressed={loop !== null} disabled={loop === null && active < 0} onClick={() => { if (loop !== null) return setLoop(null); setLoop(active); void player.current?.play(); }}>Loop shot</button>
+      </div>
       {event && (
-        <label className="field"><span className="field-label">VFX notes / scope #{event.num}{event.locator && ` · ${event.locator}`}</span>
-          <input value={scope} placeholder="mis. wire removal, sky replacement" onFocus={() => player.current?.pause()} onChange={(e) => onScope(e.target.value)} />
+        <div className="space-y-2">
+          <label className="field"><span className="field-label">VFX notes / scope #{event.num}{event.locator && ` · ${event.locator}`}</span>
+            <input value={scope} placeholder="Pilih di bawah atau ketik sendiri" onFocus={() => player.current?.pause()} onChange={(e) => onScope(e.target.value)} />
+          </label>
+          <div className="flex flex-wrap gap-1.5">
+            {SCOPES.map((s) => <button key={s} type="button" className={terms.includes(s.toLowerCase()) ? "btn" : "btn-secondary"} aria-pressed={terms.includes(s.toLowerCase())} onClick={() => onScope(toggleTerm(scope, s))}>{s}</button>)}
+          </div>
+        </div>
+      )}
+      <form className="flex flex-wrap items-end gap-2" onSubmit={(e) => { e.preventDefault(); addMarker(); }}>
+        <label className="field min-w-48 flex-1"><span className="field-label">Marker di {framesToTc(nowFrame, fps)}</span>
+          <input value={markerNote} placeholder="mis. boom masuk frame" onFocus={() => player.current?.pause()} onChange={(e) => setMarkerNote(e.target.value)} />
         </label>
+        <button type="submit" className="btn-secondary">Tambah marker</button>
+      </form>
+      {here.length > 0 && (
+        <ul className="space-y-1 text-sm">
+          {here.map((m, i) => (
+            <li key={i} className="flex items-center gap-2">
+              <button type="button" className="btn-ghost font-mono tabular-nums" onClick={() => go((m.f - tcToFrames(start, fps) + 0.5) / realRate(fps))}>{framesToTc(m.f, fps)}</button>
+              <span className="min-w-0 flex-1 break-words">{m.note || "(tanpa catatan)"}</span>
+              <button type="button" className="btn-ghost" aria-label={`Hapus marker ${framesToTc(m.f, fps)}`} onClick={() => setMarkers(markers.filter((x) => x !== m))}>Hapus</button>
+            </li>
+          ))}
+        </ul>
       )}
       <div className="flex flex-wrap items-end gap-3">
         <label className="field w-36"><span className="field-label">Video mulai di TC</span><input value={startTc} onChange={(e) => setStartTc(e.target.value)} /></label>
@@ -148,6 +241,7 @@ export function VideoPanel(props: PanelProps) {
         <span className="grow" />
         <button type="button" className="btn-ghost" onClick={close}>Tutup video</button>
       </div>
+      <p className="field-hint hidden [@media(hover:hover)]:block">Keyboard: spasi play, ← → per frame, ↑ ↓ per shot, M tandai.</p>
     </div>
   );
 }

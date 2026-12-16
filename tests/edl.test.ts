@@ -158,3 +158,17 @@ it("exports the typed VFX scope and reads the marker timecode", () => {
   expect(vfxBreakdownRows([{ ...e, scope: "sky replacement" }], o)[1][6]).toBe("sky replacement");
   expect(pullListRows([{ ...e, scope: "sky replacement" }], o)[1].at(-1)).toContain("sky replacement");
 });
+
+it("keeps a work session and merges player markers into the scope", async () => {
+  const { readSession, scopeOf, toggleTerm } = await import("@/lib/edl/session");
+  const s = { v: 1, file: "r1", text: EDL, fps: "24", handles: 8, pattern: "", start: 10, step: 10, startTc: "", picked: [0], notes: { "0": "comp" }, markers: [] };
+  expect(readSession(JSON.stringify(s))).toEqual(s);
+  expect(readSession(JSON.stringify({ ...s, picked: "x" }))).toBeNull();
+  expect(readSession(EDL)).toBeNull();
+  const [e] = parseEdl(EDL).events;
+  const f = tcToFrames("01:00:01:00", 24);
+  expect(scopeOf(e, "comp", [{ f, note: "boom" }, { f: 1, note: "outside" }], 24)).toBe("comp; 01:00:01:00 boom");
+  expect(scopeOf(e, "", [], 24)).toBeUndefined();
+  expect(toggleTerm("comp, cleanup", "Comp")).toBe("cleanup");
+  expect(toggleTerm("", "comp")).toBe("comp");
+});
