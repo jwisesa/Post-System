@@ -14,6 +14,10 @@ export type EdlEvent = {
   /** Marker name from `* LOC:` or a Resolve `|M:` line; empty when the event has none. */
   locator: string;
   locatorColor: string;
+  /** Timecode of the `* LOC:` marker, when the file states one. */
+  locatorTc?: string;
+  /** VFX scope of work typed in the EDL tool; exports fall back to the locator. */
+  scope?: string;
   retime: string;
   comments: string[];
 };
@@ -58,6 +62,7 @@ export function parseEdl(text: string): Edl {
     const c = t.replace(/^\*\s*/, "");
     if (/^LOC\s*:/i.test(c)) {
       const m = after(c, /^LOC\s*:/i).match(/^(\S+)\s+(\S+)\s*(.*)$/); // tc, colour, name
+      cur.locatorTc = m?.[1].match(TC)?.[0];
       cur.locatorColor = m?.[2] ?? "";
       cur.locator = (m?.[3] || m?.[2] || "").trim();
     } else if (/^FROM CLIP NAME\s*:/i.test(c)) cur.clipName = after(c, /^FROM CLIP NAME\s*:/i) || cur.clipName;
@@ -105,7 +110,7 @@ export function pullListRows(events: EdlEvent[], o: ShotOptions): string[][] {
       return [
         e.num, shots[i], e.reel, e.clipName, e.sourceFile, e.track, e.srcIn, e.srcOut,
         framesToTc(pullIn, o.fps), framesToTc(b + o.handles, o.fps),
-        String(b - a), String(b + o.handles - pullIn), String(o.handles), e.recIn, e.recOut, e.retime, e.locator, e.comments.join(" | "),
+        String(b - a), String(b + o.handles - pullIn), String(o.handles), e.recIn, e.recOut, e.retime, e.locator, [e.scope, ...e.comments].filter(Boolean).join(" | "),
       ];
     }),
   ];
@@ -117,7 +122,7 @@ export function vfxBreakdownRows(events: EdlEvent[], o: ShotOptions): string[][]
     ["Shot", "Reel", "Clip Name", "Rec In", "Rec Out", "Duration (fr)", "Scope of Work", "Retime", "Status", "Vendor", "Event"],
     ...events.map((e, i) => [
       shots[i], e.reel, e.clipName, e.recIn, e.recOut,
-      String(tcToFrames(e.recOut, o.fps) - tcToFrames(e.recIn, o.fps)), e.locator, e.retime ? "Y" : "", "", "", e.num,
+      String(tcToFrames(e.recOut, o.fps) - tcToFrames(e.recIn, o.fps)), e.scope || e.locator, e.retime ? "Y" : "", "", "", e.num,
     ]),
   ];
 }
@@ -158,7 +163,7 @@ export const shotInputs = (events: EdlEvent[], o: ShotOptions): ShotInput[] => {
   return events.map((e, i) => ({
     name: shots[i], reel: e.reel, clipName: e.clipName, sourceFile: e.sourceFile,
     srcIn: e.srcIn, srcOut: e.srcOut, recIn: e.recIn, recOut: e.recOut,
-    durationFrames: tcToFrames(e.srcOut, o.fps) - tcToFrames(e.srcIn, o.fps), fps: String(o.fps), handles: o.handles, scope: e.locator, retime: e.retime,
+    durationFrames: tcToFrames(e.srcOut, o.fps) - tcToFrames(e.srcIn, o.fps), fps: String(o.fps), handles: o.handles, scope: e.scope || e.locator, retime: e.retime,
   }));
 };
 

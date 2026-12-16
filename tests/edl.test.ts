@@ -150,3 +150,11 @@ it("maps record timecodes to seconds in a reference video", async () => {
   expect(eventRanges([e], 24, "00:59:52:00")[0][0]).toBe(10);
   expect(eventRanges([e], 23.976, "01:00:00:00")[0][0]).toBeCloseTo(2.002, 3);
 });
+
+it("exports the typed VFX scope and reads the marker timecode", () => {
+  const [e] = parseEdl(EDL).events;
+  expect(e.locatorTc).toBe("01:00:00:12");
+  const o = { fps: 24, handles: 0 };
+  expect(vfxBreakdownRows([{ ...e, scope: "sky replacement" }], o)[1][6]).toBe("sky replacement");
+  expect(pullListRows([{ ...e, scope: "sky replacement" }], o)[1].at(-1)).toContain("sky replacement");
+});

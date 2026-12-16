@@ -57,7 +57,7 @@ export function useVideoRef(events: EdlEvent[], fps: number) {
   }, [url, ranges]);
 
   return {
-    player, url, thumbs, startTc: startTc || firstHour, setStartTc, setTime,
+    player, url, thumbs, time, ranges, start, startTc: startTc || firstHour, setStartTc, setTime,
     active: url ? ranges.findIndex(([a, b]) => time >= a && time < b) : -1,
     open: (f: File | undefined) => { if (f) { setTime(0); setUrl(URL.createObjectURL(f)); } },
     close: () => setUrl(""),
@@ -74,8 +74,45 @@ export function useVideoRef(events: EdlEvent[], fps: number) {
 
 type State = ReturnType<typeof useVideoRef>;
 
-export function VideoPanel({ url, player, startTc, setStartTc, setTime, close, open, event, picked, onToggle }: Omit<State, "player"> & { player: RefObject<HTMLVideoElement | null>; event?: EdlEvent; picked: boolean; onToggle: () => void }) {
+type PanelProps = Omit<State, "player"> & {
+  player: RefObject<HTMLVideoElement | null>; events: EdlEvent[]; fps: number; picked: Set<number>;
+  onToggle: () => void; scope: string; onScope: (v: string) => void;
+};
+
+/** Every cut of the EDL over the video's duration: one block per event, a dot per marker. Tap to seek. */
+function CutStrip({ events, ranges, fps, start, time, duration, picked, player, setTime }: PanelProps & { duration: number }) {
+  const pct = (t: number) => `${(Math.min(Math.max(t, 0), duration) / duration) * 100}%`;
+  return (
+    <div
+      className="relative h-9 cursor-pointer touch-none overflow-hidden rounded-md border border-line-strong"
+      title="Cut point dan marker. Tap untuk lompat."
+      onPointerDown={(ev) => {
+        if (!player.current) return;
+        const r = ev.currentTarget.getBoundingClientRect();
+        player.current.currentTime = ((ev.clientX - r.left) / r.width) * duration;
+        setTime(player.current.currentTime);
+      }}
+    >
+      {events.map((e, i) => {
+        const [a, b] = ranges[i] ?? [0, 0];
+        const [m] = e.locator ? eventRanges([{ ...e, recIn: e.locatorTc ?? e.recIn }], fps, start)[0] : [-1];
+        return (
+          <span key={i}>
+            <span className={`absolute inset-y-0 border-s border-current ${picked.has(i) ? "bg-emerald-600/30" : ""}`} style={{ left: pct(a), width: `calc(${pct(b)} - ${pct(a)})` }} />
+            {e.locator && <span className="absolute top-1 size-2.5 -translate-x-1/2 rounded-full bg-red-600 ring-1 ring-white" style={{ left: pct(m >= a && m < b ? m : a) }} title={e.locator} />}
+          </span>
+        );
+      })}
+      <span className="pointer-events-none absolute inset-y-0 w-0.5 bg-amber-500" style={{ left: pct(time) }} />
+    </div>
+  );
+}
+
+export function VideoPanel(props: PanelProps) {
+  const { url, player, startTc, setStartTc, setTime, close, open, events, active, picked, onToggle, scope, onScope } = props;
+  const event = events[active];
   const [error, setError] = useState(false);
+  const [duration, setDuration] = useState(0);
   useEffect(() => {
     if (!url) return;
     let id = 0;
@@ -95,12 +132,18 @@ export function VideoPanel({ url, player, startTc, setStartTc, setTime, close, o
   );
   return (
     <div className="sticky top-0 z-10 space-y-2 rounded-lg border border-line-strong bg-raised p-2">
-      <video ref={player} src={url} controls playsInline muted={false} onError={() => setError(true)} className="max-h-[40vh] w-full rounded-md bg-black" />
+      <video ref={player} src={url} controls playsInline muted={false} onError={() => setError(true)} onLoadedMetadata={(e) => setDuration(e.currentTarget.duration)} className="max-h-[40vh] w-full rounded-md bg-black" />
       {error && <p className="tag tag-danger">Video ini tidak bisa diputar di browser. Export ulang sebagai MP4 H.264.</p>}
+      {duration > 0 && Number.isFinite(duration) && <CutStrip {...props} duration={duration} />}
+      {event && (
+        <label className="field"><span className="field-label">VFX notes / scope #{event.num}{event.locator && ` · ${event.locator}`}</span>
+          <input value={scope} placeholder="mis. wire removal, sky replacement" onFocus={() => player.current?.pause()} onChange={(e) => onScope(e.target.value)} />
+        </label>
+      )}
       <div className="flex flex-wrap items-end gap-3">
         <label className="field w-36"><span className="field-label">Video mulai di TC</span><input value={startTc} onChange={(e) => setStartTc(e.target.value)} /></label>
-        <button type="button" className={picked ? "btn-secondary" : "btn"} disabled={!event} onClick={onToggle}>
-          {!event ? "Tidak ada event di posisi ini" : picked ? `Batal tandai #${event.num}` : `Tandai shot ini #${event.num}`}
+        <button type="button" className={picked.has(active) ? "btn-secondary" : "btn"} disabled={!event} onClick={onToggle}>
+          {!event ? "Tidak ada event di posisi ini" : picked.has(active) ? `Batal tandai #${event.num}` : `Tandai shot ini #${event.num}`}
         </button>
         <span className="grow" />
         <button type="button" className="btn-ghost" onClick={close}>Tutup video</button>

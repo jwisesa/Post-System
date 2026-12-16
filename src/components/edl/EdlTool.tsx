@@ -33,6 +33,7 @@ export function EdlTool({ slug, techFps, canSave }: { slug: string; techFps: str
   const [pattern, setPattern] = useState("");
   const [start, setStart] = useState(10);
   const [step, setStep] = useState(10);
+  const [notes, setNotes] = useState<Record<number, string>>({});
 
   async function load(f: File | undefined) {
     if (!f) return;
@@ -42,6 +43,7 @@ export function EdlTool({ slug, techFps, canSave }: { slug: string; techFps: str
     if (next.fps) setFps(next.fps);
     setFile(f.name.replace(/\.[^.]+$/, ""));
     setEdl(next);
+    setNotes({});
     // Start with the events that carry a marker (the usual VFX flag); all of them if none do.
     const marked = next.events.flatMap((e, i) => (e.locator ? [i] : []));
     setPicked(new Set(marked.length ? marked : next.events.map((_, i) => i)));
@@ -49,10 +51,12 @@ export function EdlTool({ slug, techFps, canSave }: { slug: string; techFps: str
 
   const rate = Number(fps) || 24;
   const video = useVideoRef(edl?.events ?? NONE, rate);
-  const events = useMemo(() => (edl ? edl.events.filter((_, i) => picked.has(i)) : []), [edl, picked]);
+  const events = useMemo(() => (edl ? edl.events.flatMap((e, i) => (picked.has(i) ? [{ ...e, scope: notes[i]?.trim() }] : [])) : []), [edl, picked, notes]);
   const opts = { fps: rate, handles, pattern, start, step };
   const order = new Map([...picked].sort((a, b) => a - b).map((i, n) => [i, n]));
   const toggle = (i: number) => setPicked((p) => { const n = new Set(p); if (!n.delete(i)) n.add(i); return n; });
+  // writing a note on a shot also marks it, otherwise the note would be left out of the exports
+  const note = (i: number, v: string) => { setNotes((n) => ({ ...n, [i]: v })); if (v) setPicked((p) => (p.has(i) ? p : new Set(p).add(i))); };
   const all = edl ? edl.events.map((_, i) => i) : [];
 
   async function save() {
@@ -107,20 +111,22 @@ export function EdlTool({ slug, techFps, canSave }: { slug: string; techFps: str
             {canSave && <button type="button" className="btn-secondary" disabled={!events.length || saving} onClick={save}><Icon name="plus" />Simpan ke shot tracker</button>}
           </div>
 
-          <VideoPanel {...video} event={edl.events[video.active]} picked={picked.has(video.active)} onToggle={() => toggle(video.active)} />
+          <VideoPanel {...video} events={edl.events} fps={rate} picked={picked} scope={notes[video.active] ?? ""} onScope={(v) => note(video.active, v)} onToggle={() => toggle(video.active)} />
 
           <div className="overflow-x-auto">
             <table className="table text-sm tabular-nums">
-              <thead><tr className="text-xs">{["", ...(video.url ? ["Frame"] : []), "#", "Shot", "Reel", "Clip", "Trk", "Src In", "Src Out", "Rec In", "Rec Out", "Dur", "Retime", "Marker"].map((h, i) => <th key={i} className="px-2 py-1 text-start font-medium whitespace-nowrap">{h}</th>)}</tr></thead>
+              <thead><tr className="text-xs">{["", ...(video.url ? ["Frame"] : []), "#", "Shot", "VFX notes", "Reel", "Clip", "Trk", "Src In", "Src Out", "Rec In", "Rec Out", "Dur", "Retime", "Marker"].map((h, i) => <th key={i} className="px-2 py-1 text-start font-medium whitespace-nowrap">{h}</th>)}</tr></thead>
               <tbody>
                 {edl.events.map((e, i) => {
                   const on = picked.has(i);
                   const shot = on && pattern.includes("#") ? shotName(pattern, order.get(i) ?? 0, start, step) : e.locator;
                   return (
-                    <tr key={i} className={`hoverable ${on ? "" : "muted"} ${i === video.active ? "bg-raised outline outline-2 -outline-offset-2 outline-current" : ""} ${video.url ? "cursor-pointer" : ""}`} onClick={video.url ? (ev) => { if (!(ev.target as HTMLElement).closest("input")) video.seek(i); } : undefined}>
+                    <tr key={i} className={`hoverable ${on ? "" : "muted"} ${i === video.active ? "bg-raised outline outline-2 -outline-offset-2 outline-current" : ""} ${video.url ? "cursor-pointer" : ""}`} onClick={video.url ? (ev) => { if (!(ev.target as HTMLElement).closest("input, td[data-note]")) video.seek(i); } : undefined}>
                       <td className="px-2 py-1"><input type="checkbox" checked={on} onChange={() => toggle(i)} aria-label={`Pilih event ${e.num}`} /></td>
                       {video.url && <td className="px-2 py-1"><button type="button" className="block w-24 overflow-hidden rounded bg-raised" aria-label={`Lihat event ${e.num} di video`}>{video.thumbs[i] ? /* eslint-disable-next-line @next/next/no-img-element */ <img src={video.thumbs[i]} alt="" className="block w-full" /> : <span className="block aspect-video" />}</button></td>}
-                      {[e.num, shot, e.reel, e.clipName, e.track, e.srcIn, e.srcOut, e.recIn, e.recOut, String(tcToFrames(e.srcOut, rate) - tcToFrames(e.srcIn, rate)), e.retime, e.locatorColor].map((v, c) => <td key={c} className="px-2 py-1 whitespace-nowrap">{v}</td>)}
+                      {[e.num, shot].map((v, c) => <td key={`a${c}`} className="px-2 py-1 whitespace-nowrap">{v}</td>)}
+                      <td data-note className="px-2 py-1"><input className="w-48" value={notes[i] ?? ""} placeholder={e.locator} aria-label={`VFX notes event ${e.num}`} onChange={(ev) => note(i, ev.target.value)} /></td>
+                      {[e.reel, e.clipName, e.track, e.srcIn, e.srcOut, e.recIn, e.recOut, String(tcToFrames(e.srcOut, rate) - tcToFrames(e.srcIn, rate)), e.retime, e.locatorColor].map((v, c) => <td key={c} className="px-2 py-1 whitespace-nowrap">{v}</td>)}
                     </tr>
                   );
                 })}
