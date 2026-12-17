@@ -1,10 +1,10 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { saveShots } from "@/app/admin/shot-actions";
 import { Icon } from "@/components/ui/icons";
-import { pullListRows, shotInputs, toEdl, shotName, tcToFrames, vfxBreakdownRows, type Edl } from "@/lib/edl/edl";
-import { readSession, scopeOf, type Marker, type Session } from "@/lib/edl/session";
+import { pullListRows, shotInputs, toEdl, shotName, tcToFrames, vfxBreakdownRows, type Edl, type EdlEvent } from "@/lib/edl/edl";
+import { KINDS, buildShotName, detectReel, kindOf, markersIn, nextShotNum, premiereMarkerXml, readSession, resolveMarkerEdl, scopeOf, type Kind, type Marker, type Session, type ShotNames } from "@/lib/edl/session";
 import { parseTimeline } from "@/lib/edl/xml";
 import { toCsv } from "@/lib/schedule/csv";
 import { useToast } from "../ui/toast";
@@ -35,87 +35,200 @@ function printBreakdown(title: string, rows: string[][], thumbs: string[]) {
 
 export const csv = (name: string, rows: string[][]) => download(name, "\uFEFF" + toCsv(rows), "text/csv");
 
-export function EdlTool({ slug, techFps, canSave }: { slug: string; techFps: string; canSave: boolean }) {
-  const toast = useToast();
-  const [saving, setSaving] = useState(false);
-  const [file, setFile] = useState("");
-  const [edl, setEdl] = useState<Edl | null>(null);
+type Naming = { code: string; convention: string };
+type Doc = { id: string; session: Session };
+
+/** The events of a session with their exported name and scope of work filled in. */
+function enrich(events: EdlEvent[], s: Pick<Session, "notes" | "markers" | "shots" | "reel" | "reelPos">, naming: Naming, fps: number) {
+  return events.map((e, i) => {
+    const shot = s.shots[i];
+    const vfx = markersIn(e, s.markers, fps).some((m) => m.kind === "vfx");
+    return { ...e, scope: scopeOf(e, s.notes[i], s.markers, fps), name: vfx && shot ? shot.name.trim() || buildShotName({ ...naming, reel: s.reel, reelPos: s.reelPos, ...shot }) : undefined, vfx };
+  });
+}
+
+function newSession(file: string, text: string, edl: Edl, fps: string, prev?: Session): Session {
+  return {
+    v: 1, file, text, fps: edl.fps || fps, handles: 8, pattern: "", start: 10, step: 10, startTc: "", notes: {}, markers: [], scene: "", shots: {},
+    // only events the editor already marked start out ticked; the rest is marked here, against the picture
+    picked: edl.events.flatMap((e, i) => (e.locator ? [i] : [])),
+    ...detectReel(file, edl.title), reelPos: prev?.reelPos ?? "mid",
+  };
+}
+
+const tabLabel = (s: Session) => [s.reel, s.version].filter(Boolean).join(" ") || s.file;
+
+export function EdlTool({ slug, techFps, naming, canSave }: { slug: string; techFps: string; naming: Naming; canSave: boolean }) {
+  const [docs, setDocs] = useState<Doc[]>([]);
+  const [activeId, setActiveId] = useState("");
+  const [ready, setReady] = useState(false);
   const [error, setError] = useState("");
-  const [picked, setPicked] = useState<Set<number>>(new Set());
-  const [fps, setFps] = useState(techFps || "24");
-  const [handles, setHandles] = useState(8);
-  const [pattern, setPattern] = useState("");
-  const [start, setStart] = useState(10);
-  const [step, setStep] = useState(10);
-  const [notes, setNotes] = useState<Record<string, string>>({});
-  const [markers, setMarkers] = useState<Marker[]>([]);
-  const [startTc, setStartTc] = useState("");
-  const [text, setText] = useState("");
-  const [query, setQuery] = useState("");
-  const [onlyPicked, setOnlyPicked] = useState(false);
-  const [page, setPage] = useState(0);
+  const [unsaved, setUnsaved] = useState(false);
+  const storeKey = `edl-docs:${slug || "shared"}`;
 
-  function restore(s: Session) {
-    let next: Edl;
-    try { next = parseTimeline(s.text); } catch { setError("File sesi tidak bisa dibaca."); return false; }
-    setError(""); setEdl(next); setText(s.text); setFile(s.file); setFps(s.fps); setHandles(s.handles); setPattern(s.pattern);
-    setStart(s.start); setStep(s.step); setStartTc(s.startTc); setPicked(new Set(s.picked)); setNotes(s.notes); setMarkers(s.markers);
-    return true;
-  }
-
-  const storeKey = `edl-session:${slug || "shared"}`;
   useEffect(() => {
-    let saved: Session | null = null;
-    try { saved = readSession(localStorage.getItem(storeKey)); } catch { /* storage blocked */ }
-    if (saved) restore(saved);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [storeKey]);
+    try {
+      const raw = JSON.parse(localStorage.getItem(storeKey) ?? "null") as { docs?: { id: string; session: unknown }[]; active?: string } | null;
+      let found = (raw?.docs ?? []).flatMap((d) => { const session = readSession(JSON.stringify(d.session)); return session ? [{ id: String(d.id), session }] : []; });
+      const old = found.length ? null : readSession(localStorage.getItem(`edl-session:${slug || "shared"}`));
+      if (old) found = [{ id: crypto.randomUUID(), session: old }];
+      setDocs(found);
+      setActiveId(found.find((d) => d.id === raw?.active)?.id ?? found[0]?.id ?? "");
+    } catch { /* storage blocked */ }
+    setReady(true);
+  }, [storeKey, slug]);
 
-  const session: Session | null = useMemo(() => (edl && text ? { v: 1, file, text, fps, handles, pattern, start, step, startTc, picked: [...picked], notes, markers } : null), [edl, text, file, fps, handles, pattern, start, step, startTc, picked, notes, markers]);
   useEffect(() => {
-    if (!session) return;
-    // ponytail: one autosaved session per project and device, in localStorage (~5 MB); IndexedDB if big XMLs need it
-    const write = () => { try { localStorage.setItem(storeKey, JSON.stringify(session)); } catch { /* full or blocked: the session file still works */ } };
-    const t = setTimeout(write, 400); // not on every keystroke: the session holds the whole EDL text
+    if (!ready) return;
+    // ponytail: all open reels in one localStorage key (~5 MB); IndexedDB if that fills up
+    const write = () => {
+      try { localStorage.setItem(storeKey, JSON.stringify({ docs, active: activeId })); setUnsaved(false); } catch { setUnsaved(true); }
+    };
+    const t = setTimeout(write, 400); // not on every keystroke: a session holds the whole EDL text
     window.addEventListener("pagehide", write);
     return () => { clearTimeout(t); window.removeEventListener("pagehide", write); };
-  }, [session, storeKey]);
+  }, [docs, activeId, ready, storeKey]);
 
   async function load(f: File | undefined) {
     if (!f) return;
+    setError("");
     const raw = await f.text();
-    const handed = readSession(raw);
-    const working = Object.values(notes).some(Boolean) || markers.length > 0;
-    if (edl && working && raw !== text && !window.confirm("Notes dan marker yang sekarang akan diganti. Simpan sesi dulu kalau masih diperlukan. Lanjut?")) return;
-    if (handed) { if (restore(handed)) video.close(); return; }
-    if (edl && raw === text) return;
-    let next: Edl;
-    try { next = parseTimeline(raw); setError(""); }
-    catch (e) { setEdl(null); setError(e instanceof Error ? e.message : "File tidak bisa dibaca."); return; }
-    if (next.fps) setFps(next.fps);
-    setFile(f.name.replace(/\.[^.]+$/, ""));
-    setText(raw);
-    setEdl(next);
-    setNotes({});
-    setMarkers([]);
-    setStartTc("");
-    // Start with the events that carry a marker (the usual VFX flag); all of them if none do.
-    const marked = next.events.flatMap((e, i) => (e.locator ? [i] : []));
-    setPicked(new Set(marked.length ? marked : next.events.map((_, i) => i)));
+    let session = readSession(raw);
+    if (!session) {
+      const same = docs.find((d) => d.session.text === raw);
+      if (same) return setActiveId(same.id);
+      try { session = newSession(f.name.replace(/\.[^.]+$/, ""), raw, parseTimeline(raw), techFps || "24", docs.find((d) => d.id === activeId)?.session); }
+      catch (e) { return setError(e instanceof Error ? e.message : "File tidak bisa dibaca."); }
+    }
+    const id = crypto.randomUUID();
+    setDocs([...docs, { id, session }]);
+    setActiveId(id);
   }
+
+  const doc = docs.find((d) => d.id === activeId) ?? docs[0];
+  const remove = (d: Doc) => {
+    if (!window.confirm(`Tutup "${tabLabel(d.session)}"? Marker dan notes-nya dihapus dari device ini. Simpan sesi dulu kalau masih diperlukan.`)) return;
+    const rest = docs.filter((x) => x.id !== d.id);
+    setDocs(rest);
+    setActiveId(rest[0]?.id ?? "");
+  };
+
+  function allReelsCsv() {
+    const rows = docs.flatMap((d) => {
+      let edl: Edl;
+      try { edl = parseTimeline(d.session.text); } catch { return []; }
+      const fps = Number(d.session.fps) || 24;
+      const vfx = enrich(edl.events, d.session, naming, fps).filter((e) => e.vfx);
+      return vfxBreakdownRows(vfx, { fps, handles: d.session.handles }).slice(1).map((r) => [tabLabel(d.session), ...r]);
+    });
+    csv("VFXBreakdown_semua_reel.csv", [["Reel / versi", ...vfxBreakdownRows([], { fps: 24, handles: 0 })[0]], ...rows]);
+  }
+
+  return (
+    <div className="space-y-6">
+      <div
+        className="flex max-w-xl flex-wrap items-center gap-3 rounded-lg border border-dashed border-line-strong bg-raised p-4"
+        onDragOver={(e) => e.preventDefault()}
+        onDrop={(e) => { e.preventDefault(); load(e.dataTransfer.files?.[0]); }}
+      >
+        <label className="btn-secondary cursor-pointer has-[:focus-visible]:outline-2">
+          <input type="file" className="sr-only" onChange={(e) => { load(e.target.files?.[0]); e.target.value = ""; }} />
+          {docs.length ? "Tambah EDL atau sesi" : "Pilih file EDL atau sesi"}
+        </label>
+        <span className="text-[13px] text-ink-2">atau seret file ke sini: EDL (CMX3600), FCP7 XML, FCPXML, atau file sesi. Satu tab per reel atau versi, tersimpan otomatis di device ini.</span>
+      </div>
+
+      {error && <p className="tag tag-danger">{error}</p>}
+      {unsaved && <p className="tag tag-danger">Autosave gagal (penyimpanan browser penuh atau diblokir). Pakai Simpan sesi supaya kerjaan tidak hilang.</p>}
+
+      {docs.length > 0 && (
+        <div className="flex flex-wrap items-center gap-2">
+          {docs.map((d) => (
+            <span key={d.id} className="inline-flex items-center">
+              <button type="button" className={d.id === doc?.id ? "btn" : "btn-secondary"} aria-pressed={d.id === doc?.id} title={d.session.file} onClick={() => setActiveId(d.id)}>{tabLabel(d.session)}</button>
+              <button type="button" className="btn-ghost btn-icon" aria-label={`Tutup ${tabLabel(d.session)}`} onClick={() => remove(d)}><Icon name="close" /></button>
+            </span>
+          ))}
+          {docs.length > 1 && <><span className="grow" /><button type="button" className="btn-secondary" onClick={allReelsCsv}><Icon name="download" />VFX CSV semua tab</button></>}
+        </div>
+      )}
+
+      {doc && <EdlDoc key={doc.id} initial={doc.session} onChange={(session) => setDocs((all) => all.map((x) => (x.id === doc.id ? { ...x, session } : x)))} slug={slug} techFps={techFps} naming={naming} canSave={canSave} />}
+    </div>
+  );
+}
+
+function EdlDoc({ initial, onChange, slug, techFps, naming, canSave }: { initial: Session; onChange: (s: Session) => void; slug: string; techFps: string; naming: Naming; canSave: boolean }) {
+  const toast = useToast();
+  const [saving, setSaving] = useState(false);
+  const { file, text } = initial;
+  const edl = useMemo(() => { try { return parseTimeline(text); } catch { return null; } }, [text]);
+  const [picked, setPicked] = useState(() => new Set(initial.picked));
+  const [fps, setFps] = useState(initial.fps);
+  const [handles, setHandles] = useState(initial.handles);
+  const [pattern, setPattern] = useState(initial.pattern);
+  const [start, setStart] = useState(initial.start);
+  const [step, setStep] = useState(initial.step);
+  const [notes, setNotes] = useState(initial.notes);
+  const [markers, setMarkers] = useState<Marker[]>(initial.markers);
+  const [startTc, setStartTc] = useState(initial.startTc);
+  const [reel, setReel] = useState(initial.reel);
+  const [version, setVersion] = useState(initial.version);
+  const [reelPos, setReelPos] = useState(initial.reelPos);
+  const [scene, setScene] = useState(initial.scene);
+  const [shots, setShots] = useState<ShotNames>(initial.shots);
+  const [query, setQuery] = useState("");
+  const [onlyPicked, setOnlyPicked] = useState(false);
+  const [kind, setKind] = useState<Kind | null>(null);
+  const [page, setPage] = useState(0);
+
+  const session: Session = useMemo(() => ({ v: 1, file, text, fps, handles, pattern, start, step, startTc, picked: [...picked], notes, markers, reel, version, reelPos, scene, shots }), [file, text, fps, handles, pattern, start, step, startTc, picked, notes, markers, reel, version, reelPos, scene, shots]);
+  const push = useRef(onChange);
+  push.current = onChange;
+  useEffect(() => { if (session.text) push.current(session); }, [session]);
 
   const rate = Number(fps) || 24;
   const video = useVideoRef(edl?.events ?? NONE, rate, startTc);
-  const events = useMemo(() => (edl ? edl.events.flatMap((e, i) => (picked.has(i) ? [{ ...e, scope: scopeOf(e, notes[i], markers, rate) }] : [])) : []), [edl, picked, notes, markers, rate]);
+  const enriched = useMemo(() => (edl ? enrich(edl.events, { notes, markers, shots, reel, reelPos }, naming, rate) : []), [edl, notes, markers, shots, reel, reelPos, naming, rate]);
+  const kindsOf = useMemo(() => (edl ? edl.events.map((e) => markersIn(e, markers, rate)) : []), [edl, markers, rate]);
+  const events = useMemo(() => enriched.filter((_, i) => picked.has(i) && (!kind || kindsOf[i].some((m) => m.kind === kind))), [enriched, picked, kind, kindsOf]);
+  const vfxEvents = events.filter((e) => e.vfx);
+  const names = enriched.flatMap((e) => (e.vfx && e.name ? [e.name] : []));
+  const dupes = new Set(names.filter((n, i) => names.indexOf(n) !== i));
+  const unnamed = enriched.filter((e) => e.vfx && !e.name).length;
   const opts = { fps: rate, handles, pattern, start, step };
   const order = new Map([...picked].sort((a, b) => a - b).map((i, n) => [i, n]));
   const toggle = (i: number) => setPicked((p) => { const n = new Set(p); if (!n.delete(i)) n.add(i); return n; });
   // writing a note on a shot also marks it, otherwise the note would be left out of the exports
   const note = (i: number, v: string) => { setNotes((n) => ({ ...n, [i]: v })); if (v) setPicked((p) => (p.has(i) ? p : new Set(p).add(i))); };
   const all = edl ? edl.events.map((_, i) => i) : [];
+  function addMarker(m: Marker) {
+    setMarkers((all) => [...all, m]);
+    const i = edl?.events.findIndex((e) => m.f >= tcToFrames(e.recIn, rate) && m.f < tcToFrames(e.recOut, rate)) ?? -1;
+    if (i < 0) return;
+    setPicked((p) => (p.has(i) ? p : new Set(p).add(i)));
+    // a VFX marker makes the event a VFX shot; its number is fixed now so later marks do not shift it
+    if (m.kind === "vfx") setShots((s) => (s[i] ? s : { ...s, [i]: { scene, num: nextShotNum(s, scene), name: "" } }));
+  }
+  function sceneFor(i: number, v: string) {
+    const value = v.replace(/[^\dA-Za-z]/g, "").slice(0, 6);
+    setScene(value);
+    setShots((s) => { const { [i]: _old, ...rest } = s; return { ...rest, [i]: { name: s[i]?.name ?? "", scene: value, num: nextShotNum(rest, value) } }; });
+  }
+  function exportMarkers(target: "resolve" | "premiere") {
+    const items = markers.filter((m) => !kind || m.kind === kind).sort((a, b) => a.f - b.f).map((m) => {
+      const e = enriched.find((x) => m.f >= tcToFrames(x.recIn, rate) && m.f < tcToFrames(x.recOut, rate));
+      const i = e ? enriched.indexOf(e) : -1;
+      const scope = m.kind === "vfx" ? notes[i]?.trim() : "";
+      return { f: m.f, kind: m.kind, text: [`[${kindOf(m.kind).label}]`, m.kind === "vfx" && e?.name, scope, m.note].filter(Boolean).join(" ") };
+    });
+    const base = `${file}${kind ? `_${kindOf(kind).label}` : ""}`;
+    if (target === "resolve") download(`${base}_markers_Resolve.edl`, resolveMarkerEdl(base, items, rate));
+    else download(`${base}_markers_Premiere.xml`, premiereMarkerXml(base, items, rate, tcToFrames(video.start, rate)), "application/xml");
+  }
 
   function pdf() {
-    const idx = [...picked].sort((a, b) => a - b);
+    const idx = enriched.flatMap((e, i) => (events.includes(e) ? [i] : []));
     const missing = url ? idx.filter((i) => video.thumbs[i] === undefined) : [];
     if (missing.length) {
       setWanted(idx);
@@ -124,8 +237,8 @@ export function EdlTool({ slug, techFps, canSave }: { slug: string; techFps: str
     if (!printBreakdown(`VFX Breakdown ${file}`, vfxBreakdownRows(events, opts), idx.map((i) => video.thumbs[i] ?? ""))) toast({ message: "Browser memblokir tab baru. Izinkan pop-up untuk situs ini, lalu coba lagi.", tone: "error" });
   }
   const q = query.trim().toLowerCase();
-  const shotOf = (i: number) => (picked.has(i) && pattern.includes("#") ? shotName(pattern, order.get(i) ?? 0, start, step) : edl!.events[i].locator);
-  const rows = all.filter((i) => (!onlyPicked || picked.has(i)) && (!q || [edl!.events[i].num, shotOf(i), edl!.events[i].reel, edl!.events[i].clipName, edl!.events[i].locator, notes[i] ?? ""].join(" ").toLowerCase().includes(q)));
+  const shotOf = (i: number) => enriched[i].name || (picked.has(i) && pattern.includes("#") ? shotName(pattern, order.get(i) ?? 0, start, step) : edl!.events[i].locator);
+  const rows = all.filter((i) => (!onlyPicked || picked.has(i)) && (!kind || kindsOf[i].some((m) => m.kind === kind)) && (!q || [edl!.events[i].num, shotOf(i), edl!.events[i].reel, edl!.events[i].clipName, edl!.events[i].locator, notes[i] ?? ""].join(" ").toLowerCase().includes(q)));
   // ponytail: 100 rows per page instead of a virtualised table; a feature-length EDL has thousands of events
   const PAGE = 100;
   const pages = Math.max(1, Math.ceil(rows.length / PAGE));
@@ -140,8 +253,11 @@ export function EdlTool({ slug, techFps, canSave }: { slug: string; techFps: str
   }, [active]);
 
   async function save() {
+    // with VFX markers in this reel, only those shots go to the tracker, and only once they are named
+    const usesMarkers = enriched.some((e) => e.vfx);
+    if (usesMarkers && unnamed) return toast({ message: `${unnamed} shot VFX belum bernama. Isi nomor scene-nya dulu.`, tone: "error" });
     setSaving(true);
-    const r = await saveShots(slug, shotInputs(events, opts));
+    const r = await saveShots(slug, shotInputs(usesMarkers ? vfxEvents : events, opts));
     setSaving(false);
     if (!r.ok) return toast({ message: r.error, tone: "error" });
     toast({ message: `Shot tracker: ${r.added} baru, ${r.updated} diperbarui${r.unnamed ? `, ${r.unnamed} tanpa nama dilewati` : ""}.` });
@@ -149,19 +265,6 @@ export function EdlTool({ slug, techFps, canSave }: { slug: string; techFps: str
 
   return (
     <div className="space-y-6">
-      <div
-        className="flex max-w-xl flex-wrap items-center gap-3 rounded-lg border border-dashed border-line-strong bg-raised p-4"
-        onDragOver={(e) => e.preventDefault()}
-        onDrop={(e) => { e.preventDefault(); load(e.dataTransfer.files?.[0]); }}
-      >
-        <label className="btn-secondary cursor-pointer has-[:focus-visible]:outline-2">
-          <input type="file" className="sr-only" onChange={(e) => load(e.target.files?.[0])} />
-          Pilih file EDL atau sesi
-        </label>
-        <span className="text-[13px] text-ink-2">atau seret file ke sini: EDL (CMX3600), FCP7 XML, FCPXML, atau file sesi. Dibaca di browser, tidak diunggah, dan tersimpan otomatis di device ini.</span>
-      </div>
-
-      {error && <p className="tag tag-danger">{error}</p>}
       {edl && edl.events.length === 0 && <p className="tag tag-warn">Tidak ada event video yang terbaca dari file ini.</p>}
 
       {edl && edl.events.length > 0 && (
@@ -172,7 +275,17 @@ export function EdlTool({ slug, techFps, canSave }: { slug: string; techFps: str
             <label className="field w-56"><span className="field-label">Pola nama shot</span><input value={pattern} placeholder="PRJ_SC012_SH####" onChange={(e) => setPattern(e.target.value)} /></label>
             <label className="field w-20"><span className="field-label">Mulai</span><input type="number" value={start} onChange={(e) => setStart(Number(e.target.value))} /></label>
             <label className="field w-20"><span className="field-label">Langkah</span><input type="number" min={1} value={step} onChange={(e) => setStep(Number(e.target.value))} /></label>
+            <label className="field w-20"><span className="field-label">Reel</span><input value={reel} placeholder="R1" onChange={(e) => setReel(e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 6))} /></label>
+            <label className="field w-20"><span className="field-label">Versi</span><input value={version} placeholder="v3" onChange={(e) => setVersion(e.target.value.slice(0, 12))} /></label>
+            <label className="field w-48"><span className="field-label">Reel di nama shot</span>
+              <select value={reelPos} onChange={(e) => setReelPos(e.target.value as Session["reelPos"])}>
+                <option value="mid">Sebelum scene (PRJ_R4_SC012)</option>
+                <option value="front">Paling depan (R4_PRJ_SC012)</option>
+                <option value="none">Tanpa reel</option>
+              </select>
+            </label>
           </div>
+          <p className="field-hint">Contoh nama shot VFX: <code>{buildShotName({ ...naming, reel, reelPos, scene: scene || "12", num: 10 })}</code>. {naming.convention ? "Mengikuti Konvensi nama shot di Technical Page." : "Konvensi nama shot di Technical Page belum diisi, memakai format bawaan."}</p>
           <p className="field-hint">Tanpa pola (#### = nomor urut), nama shot diambil dari marker/locator tiap event.</p>
 
           {edl.maxFrame >= Math.round(rate) && <p className="tag tag-warn">EDL berisi frame :{edl.maxFrame}, tidak mungkin di {fps} fps. Periksa frame rate.</p>}
@@ -185,24 +298,37 @@ export function EdlTool({ slug, techFps, canSave }: { slug: string; techFps: str
             <button type="button" className="btn-ghost" onClick={() => setPicked(new Set(all.filter((i) => edl.events[i].locator)))}>Hanya bermarker</button>
             <button type="button" className="btn-ghost" onClick={() => setPicked(new Set())}>Kosongkan</button>
             <span className="grow" />
+            <button type="button" className="btn-secondary" disabled={!markers.some((m) => !kind || m.kind === kind)} title="Di Resolve: Timelines > Import > Timeline Markers from EDL" onClick={() => exportMarkers("resolve")}><Icon name="download" />Marker Resolve</button>
+            <button type="button" className="btn-secondary" disabled={!markers.some((m) => !kind || m.kind === kind)} title="FCP7 XML berisi satu sequence dengan marker" onClick={() => exportMarkers("premiere")}><Icon name="download" />Marker Premiere</button>
             <button type="button" className="btn" disabled={!events.length} onClick={() => csv(`${file}_PullList.csv`, pullListRows(events, opts))}><Icon name="download" />Pull List CSV</button>
             <button type="button" className="btn-secondary" disabled={!events.length} onClick={() => csv(`${file}_VFXBreakdown.csv`, vfxBreakdownRows(events, opts))}><Icon name="download" />VFX Breakdown CSV</button>
             <button type="button" className="btn-secondary" disabled={!events.length} title={handles ? "Source diperlebar handles; record disusun berurutan dari 01:00:00:00" : "Record timecode dipertahankan"} onClick={() => download(`${file}_${handles ? "Pull" : "Shots"}.edl`, toEdl(edl.title || file, events, { ...opts, dropFrame: edl.dropFrame }))}><Icon name="download" />EDL</button>
             <button type="button" className="btn-secondary" disabled={!events.length} onClick={pdf}><Icon name="print" />VFX PDF</button>
-            <button type="button" className="btn-secondary" disabled={!session} title="Satu file berisi EDL, shot yang ditandai, notes, dan marker. Kirim ke rekan, lalu buka lewat tombol Pilih file." onClick={() => session && download(`${file}_sesi.json`, JSON.stringify(session), "application/json")}><Icon name="download" />Simpan sesi</button>
+            <button type="button" className="btn-secondary" title="Satu file berisi EDL, shot yang ditandai, notes, dan marker. Kirim ke rekan, lalu buka lewat tombol Pilih file." onClick={() => download(`${file}_sesi.json`, JSON.stringify(session), "application/json")}><Icon name="download" />Simpan sesi</button>
             {canSave && <button type="button" className="btn-secondary" disabled={!events.length || saving} onClick={save}><Icon name="plus" />Simpan ke shot tracker</button>}
           </div>
 
-          <VideoPanel {...video} startTc={startTc || video.firstHour} setStartTc={setStartTc} markers={markers} setMarkers={setMarkers} events={edl.events} fps={rate} picked={picked} scope={notes[video.active] ?? ""} onScope={(v) => note(video.active, v)} onToggle={() => toggle(video.active)} />
+          <VideoPanel {...video} startTc={startTc || video.firstTc} setStartTc={setStartTc} markers={markers} setMarkers={setMarkers} onAddMarker={addMarker} events={edl.events} fps={rate} picked={picked} scope={notes[video.active] ?? ""} onScope={(v) => note(video.active, v)} onToggle={() => toggle(video.active)} />
 
           <div className="flex flex-wrap items-center gap-3">
             <input type="search" className="w-64 max-w-full" value={query} placeholder="Cari shot, reel, clip, notes" aria-label="Cari event" onChange={(e) => setQuery(e.target.value)} />
-            <label className="check"><input type="checkbox" checked={onlyPicked} onChange={(e) => setOnlyPicked(e.target.checked)} /> Hanya yang ditandai</label>
+            <label className="check"><input type="checkbox" checked={onlyPicked} onChange={(e) => setOnlyPicked(e.target.checked)} /> Hanya yang dicentang</label>
+            <span className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Filter jenis marker">
+              <button type="button" className={kind ? "btn-secondary" : "btn"} aria-pressed={!kind} onClick={() => setKind(null)}>Semua jenis</button>
+              {KINDS.map((k) => (
+                <button key={k.key} type="button" className={kind === k.key ? "btn" : "btn-secondary"} aria-pressed={kind === k.key} onClick={() => setKind(kind === k.key ? null : k.key)}>
+                  <span className={`inline-block size-3 rounded-full ${k.dot}`} />{k.label} {markers.filter((m) => m.kind === k.key).length || ""}
+                </button>
+              ))}
+            </span>
           </div>
+          {kind && <p className="field-hint">Export CSV, PDF, dan marker hanya memuat {kindOf(kind).label}.</p>}
+          {unnamed > 0 && <p className="tag tag-warn">{unnamed} shot VFX belum bernama. Isi nomor scene di barisnya.</p>}
+          {dupes.size > 0 && <p className="tag tag-danger">Nama shot dobel: {[...dupes].join(", ")}</p>}
 
           <div className="overflow-x-auto">
             <table className="table text-sm tabular-nums">
-              <thead><tr className="text-xs">{["", ...(video.url ? ["Frame"] : []), "#", "Shot", "VFX notes", "Reel", "Clip", "Trk", "Src In", "Src Out", "Rec In", "Rec Out", "Dur", "Retime", "Marker"].map((h, i) => <th key={i} className="px-2 py-1 text-start font-medium whitespace-nowrap">{h}</th>)}</tr></thead>
+              <thead><tr className="text-xs">{["", ...(video.url ? ["Frame"] : []), "#", "Marker", "Shot", "VFX notes", "Reel", "Clip", "Trk", "Src In", "Src Out", "Rec In", "Rec Out", "Dur", "Retime", "Marker EDL"].map((h, i) => <th key={i} className="px-2 py-1 text-start font-medium whitespace-nowrap">{h}</th>)}</tr></thead>
               <tbody>
                 {shown.map((i) => {
                   const e = edl.events[i];
@@ -212,7 +338,16 @@ export function EdlTool({ slug, techFps, canSave }: { slug: string; techFps: str
                     <tr key={i} className={`hoverable ${on ? "" : "muted"} ${i === video.active ? "bg-raised outline outline-2 -outline-offset-2 outline-current" : ""} ${video.url ? "cursor-pointer" : ""}`} onClick={video.url ? (ev) => { if (!(ev.target as HTMLElement).closest("input, td[data-note]")) video.seek(i); } : undefined}>
                       <td className="px-2 py-1"><input type="checkbox" checked={on} onChange={() => toggle(i)} aria-label={`Pilih event ${e.num}`} /></td>
                       {video.url && <td className="px-2 py-1"><button type="button" className="block w-24 overflow-hidden rounded bg-raised" aria-label={`Lihat event ${e.num} di video`}>{video.thumbs[i] ? /* eslint-disable-next-line @next/next/no-img-element */ <img src={video.thumbs[i]} alt="" className="block w-full" /> : <span className="block aspect-video" />}</button></td>}
-                      {[e.num, shot].map((v, c) => <td key={`a${c}`} className="px-2 py-1 whitespace-nowrap">{v}</td>)}
+                      <td className="px-2 py-1 whitespace-nowrap">{e.num}</td>
+                      <td className="px-2 py-1">{kindsOf[i].length > 0 && <ul className="min-w-32 space-y-0.5">{kindsOf[i].map((m, n) => <li key={n} className="flex items-center gap-1.5"><span className={`size-3 shrink-0 rounded-full ${kindOf(m.kind).dot}`} /><span className="max-w-48 truncate" title={m.note}>{m.note || kindOf(m.kind).label}</span></li>)}</ul>}</td>
+                      <td data-note={enriched[i].vfx || undefined} className="px-2 py-1 whitespace-nowrap">
+                        {enriched[i].vfx ? (
+                          <span className="flex items-center gap-1.5">
+                            <input className="!w-16" value={shots[i]?.scene ?? ""} placeholder="Scene" aria-label={`Scene event ${e.num}`} onChange={(ev) => sceneFor(i, ev.target.value)} />
+                            <input className={`!w-52 ${dupes.has(enriched[i].name ?? "") ? "!border-red-600" : ""}`} value={shots[i]?.name || enriched[i].name || ""} placeholder="Nama shot" aria-label={`Nama shot event ${e.num}`} onChange={(ev) => setShots((s) => ({ ...s, [i]: { ...(s[i] ?? { scene, num: nextShotNum(s, scene) }), name: ev.target.value } }))} />
+                          </span>
+                        ) : shot}
+                      </td>
                       <td data-note className="px-2 py-1"><input className="w-48" value={notes[i] ?? ""} placeholder={e.locator} aria-label={`VFX notes event ${e.num}`} onChange={(ev) => note(i, ev.target.value)} /></td>
                       {[e.reel, e.clipName, e.track, e.srcIn, e.srcOut, e.recIn, e.recOut, String(tcToFrames(e.srcOut, rate) - tcToFrames(e.srcIn, rate)), e.retime, e.locatorColor].map((v, c) => <td key={c} className="px-2 py-1 whitespace-nowrap">{v}</td>)}
                     </tr>

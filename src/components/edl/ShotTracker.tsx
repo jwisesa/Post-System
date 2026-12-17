@@ -1,5 +1,6 @@
 "use client";
 
+import { useState } from "react";
 import { deleteShots, updateShot } from "@/app/admin/shot-actions";
 import { Icon } from "@/components/ui/icons";
 import { SHOT_STATUSES, shotStatus } from "@/lib/edl/edl";
@@ -9,6 +10,11 @@ import { csv } from "./EdlTool";
 
 export function ShotTracker({ slug, shots, canEdit, canTrack }: { slug: string; shots: Shot[]; canEdit: boolean; canTrack: boolean }) {
   const toast = useToast();
+  const [reel, setReel] = useState("");
+  // the reel is part of the shot name (RDK_R4_SC012_SH0010); the Reel column is the source tape
+  const reelOf = (name: string) => /(?:^|_)(R\d+)_/.exec(name)?.[1] ?? "";
+  const reels = [...new Set(shots.map((s) => reelOf(s.name)).filter(Boolean))].sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
+  const shown = reels.includes(reel) ? shots.filter((s) => reelOf(s.name) === reel) : shots;
   const fail = (r: { ok: boolean; error?: string }) => { if (!r.ok) toast({ message: r.error ?? "Gagal menyimpan.", tone: "error" }); };
   const patch = async (s: Shot, p: ShotPatch) => fail(await updateShot(slug, s.id, p));
   const remove = async (s: Shot) => { if (window.confirm(`Hapus shot "${s.name}" dari tracker?`)) fail(await deleteShots(slug, [s.id])); };
@@ -26,11 +32,17 @@ export function ShotTracker({ slug, shots, canEdit, canTrack }: { slug: string; 
         <span className="muted text-sm">
           {shots.length} shot{SHOT_STATUSES.map((st) => { const n = shots.filter((s) => s.status === st.value).length; return n ? ` · ${st.label} ${n}` : ""; }).join("")}
         </span>
+        {reels.length > 0 && (
+          <select aria-label="Filter reel" className="!w-32" value={reel} onChange={(e) => setReel(e.target.value)}>
+            <option value="">Semua reel</option>
+            {reels.map((r) => <option key={r}>{r}</option>)}
+          </select>
+        )}
         <span className="grow" />
         {shots.length > 0 && (
           <button type="button" className="btn-secondary" onClick={() => csv(`${slug}_ShotTracker.csv`, [
             ["Shot", "Status", "Vendor", "Version", "Reel", "Clip Name", "Source File", "Src In", "Src Out", "Rec In", "Rec Out", "Duration (fr)", "Handles (fr)", "FPS", "Scope of Work", "Retime", "Notes"],
-            ...shots.map((s) => [s.name, shotStatus(s.status).label, s.vendor, s.version, s.reel, s.clipName, s.sourceFile, s.srcIn, s.srcOut, s.recIn, s.recOut, String(s.durationFrames), String(s.handles), s.fps, s.scope, s.retime, s.notes]),
+            ...shown.map((s) => [s.name, shotStatus(s.status).label, s.vendor, s.version, s.reel, s.clipName, s.sourceFile, s.srcIn, s.srcOut, s.recIn, s.recOut, String(s.durationFrames), String(s.handles), s.fps, s.scope, s.retime, s.notes]),
           ])}><Icon name="download" />Tracker CSV</button>
         )}
       </div>
@@ -39,7 +51,7 @@ export function ShotTracker({ slug, shots, canEdit, canTrack }: { slug: string; 
           <table className="table text-sm tabular-nums">
             <thead><tr className="text-xs">{["Shot", "Status", "Vendor", "Versi", "Reel", "Clip", "Rec In", "Dur", "Handles", "Scope", ""].map((h, i) => <th key={i} className="px-2 py-1 text-start font-medium whitespace-nowrap">{h}</th>)}</tr></thead>
             <tbody>
-              {shots.map((s) => (
+              {shown.map((s) => (
                 <tr key={s.id} className="hoverable">
                   <td className="px-2 py-1 font-medium whitespace-nowrap">{s.name}</td>
                   <td className="px-2 py-1">

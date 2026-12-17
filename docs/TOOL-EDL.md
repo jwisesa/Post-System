@@ -18,8 +18,8 @@ bermarker VFX). Anda bisa mengunduhnya dan mengikuti langkah-langkahnya di proje
 7. [Memberi nama shot](#7-memberi-nama-shot)
 8. [Export](#8-export)
 9. [Video referensi](#9-video-referensi)
-10. [VFX notes dan marker](#10-vfx-notes-dan-marker)
-11. [Autosave, sesi, dan link untuk tim](#11-autosave-sesi-dan-link-untuk-tim)
+10. [Marker dan nama shot VFX](#10-marker-dan-nama-shot-vfx)
+11. [Reel, versi, autosave, dan link untuk tim](#11-reel-versi-autosave-dan-link-untuk-tim)
 12. [Shot tracker](#12-shot-tracker)
 13. [Import cut baru](#13-import-cut-baru)
 14. [Hak akses](#14-hak-akses)
@@ -64,17 +64,17 @@ Supaya hasilnya lengkap:
 
 ## 3. Import file
 
-Klik **Pilih file EDL atau sesi** dan pilih file timeline, atau seret filenya ke kotak itu. Tabel event dan pengaturan langsung muncul.
+Klik **Pilih file EDL atau sesi** dan pilih file timeline, atau seret filenya ke kotak itu. Setiap file terbuka sebagai tab sendiri. Tabel event dan pengaturan langsung muncul.
 
 ![Setelah import contoh.edl](tool-edl/02-import.jpg)
 
 Yang terjadi saat import:
 
 - **Judul** timeline (`TITLE:` pada EDL, nama sequence/project pada XML) tampil di samping jumlah event.
-- **Event bermarker otomatis tercentang.** Jika tidak ada satu pun marker, semua event tercentang.
+- **Event yang sudah bermarker di EDL otomatis tercentang.** Event lain tercentang saat Anda memberinya marker.
 - **Frame rate** diisi dari Technical Page. Untuk XML dan FCPXML, frame rate diambil dari file itu sendiri.
 
-Untuk mengganti file, klik tombol yang sama lagi. Pilihan dan tabel diganti dengan isi file baru.
+Untuk menutup file, klik × di samping nama tab. Pilihan dan tabel diganti dengan isi file baru.
 
 ## 4. Membaca tabel event
 
@@ -205,8 +205,9 @@ Kedua CSV memakai format yang langsung terbuka di Excel dan Google Sheets.
 
 ## 9. Video referensi
 
-Buka offline cut di samping daftar event, supaya shot VFX bisa ditandai sambil melihat gambarnya. Klik
-**Buka video referensi** setelah file EDL terbuka. Video diputar di device Anda dan **tidak diunggah**.
+Video referensi adalah gambar dari EDL Anda: semua cut terlihat di timeline, dan menandai di video sama dengan
+menandai event di EDL. Klik **Buka video referensi** setelah file EDL terbuka. Video diputar di device Anda dan
+**tidak diunggah**.
 
 ### Format video
 
@@ -229,49 +230,76 @@ Dengan ffmpeg:
 ffmpeg -i input.mov -vf scale=-2:1080 -c:v libx264 -b:v 10M -g 12 -pix_fmt yuv420p -c:a aac -movflags +faststart offline.mp4
 ```
 
-### Menyamakan timecode
+### Sinkron timecode
 
-Tool menganggap frame pertama video berada di awal jam EDL (mis. `01:00:00:00`). Jika video punya slate atau
-countdown di depan, ubah **Video mulai di TC** ke timecode frame pertama video, mis. `00:59:52:00`.
+Frame pertama video dianggap sama dengan awal event pertama di EDL, termasuk leader. Contoh: EDL mulai
+`00:59:56:00` (4 detik leader), gambar mulai `01:00:00:00`, tidak perlu mengatur apa pun. Jika video Anda di-export
+dari titik lain, ubah **Video mulai di TC** ke timecode frame pertama video (cocokkan dengan burn-in).
 
 ### Kontrol
 
 | Yang ingin dilakukan | Tombol | Keyboard |
 |---|---|---|
 | Play / pause | Tombol play di video | Spasi |
+| Marker (jenis terakhir) | Tombol jenis marker di bawah video | `M` |
+| Marker dengan jenis tertentu | **VFX**, **Online**, **Color**, **Sound**, **Catatan** | `1` sampai `5` |
+| Simpan / batal marker | **Simpan marker** / **Batal** | `Enter` / `Esc` |
 | Maju atau mundur 1 frame | **+1 fr** / **−1 fr** | `→` / `←` |
 | Pindah shot | **Shot berikutnya** / **Shot sebelumnya** | `↓` / `↑` |
-| Lompat ke shot tertentu | Klik barisnya di tabel, atau klik timeline di bawah video | |
+| Pindah marker | Klik timecode marker | `Shift` + `↓` / `↑` |
+| Lompat ke shot tertentu | Klik barisnya di tabel, atau klik timeline | |
 | Putar satu shot berulang | **Loop shot** (klik lagi untuk berhenti) | |
-| Centang shot yang sedang tampil | **Tandai shot ini** | `M` |
 
-Timeline di bawah video menunjukkan semua cut point. Blok hijau adalah shot yang dicentang, titik merah marker
-dari EDL, titik biru marker yang Anda tambahkan di player. Tiap baris tabel juga mendapat thumbnail.
+## 10. Marker dan nama shot VFX
 
-## 10. VFX notes dan marker
+### Jenis marker
 
-- **VFX notes / scope** diisi di bawah video untuk shot yang sedang tampil, atau langsung di kolom **VFX notes**
-  pada tabel. Klik chip (Cleanup, Wire removal, Comp, dan lainnya) atau ketik sendiri. Shot yang diberi notes
-  otomatis tercentang.
-- **Marker** untuk catatan di satu frame: pause di frame itu, tulis catatan, klik **Tambah marker**.
-- Notes dan marker ikut ke **Scope of Work** di VFX Breakdown CSV dan VFX PDF, ke kolom Comments di Pull List
-  CSV, dan ke shot tracker saat disimpan. Notes tidak ditulis ke file `.edl` hasil export.
-- **VFX PDF** membuat daftar shot terpilih dengan thumbnail, timecode, dan scope, lalu membuka dialog print
-  (pilih Save as PDF). Buka video dulu supaya ada gambarnya. Jika thumbnail belum lengkap, tool meminta Anda
-  menekan tombolnya sekali lagi. Izinkan pop-up jika browser memblokir tab baru.
+| Warna | Jenis | Contoh |
+|---|---|---|
+| Merah | VFX | wire removal, sky replacement |
+| Kuning | Online | reframe, stabilize, speed ramp |
+| Hijau | Color | match ke shot sebelumnya |
+| Ungu | Sound | butuh ADR |
+| Biru | Catatan | boom masuk frame |
 
-## 11. Autosave, sesi, dan link untuk tim
+Pause di frame, pilih jenisnya, tulis catatan (boleh kosong), tekan Enter. Marker muncul di timeline dan di baris
+shot-nya, dan shot itu otomatis tercentang. Filter di atas tabel menampilkan satu jenis saja; export mengikuti
+filter itu.
 
-- **Autosave.** EDL terakhir beserta centang, notes, dan marker tersimpan di browser ini dan muncul lagi setelah
-  refresh. Video perlu dibuka ulang. Hanya satu EDL terakhir yang disimpan.
-- **Simpan sesi** mengunduh satu file `.json` berisi EDL, centang, notes, dan marker. Kirim ke rekan; mereka
-  membukanya lewat **Pilih file EDL atau sesi**. Video tidak ikut di dalamnya. Simpan sesi dulu sebelum pindah
-  ke reel lain jika notes-nya masih diperlukan.
+### Nama shot VFX
+
+Shot yang punya marker **merah** adalah shot VFX dan mendapat kolom **Scene** dan **Nama shot**.
+
+1. Isi nomor scene, mis. `12`. Nama terisi otomatis, mis. `RDK_R4_SC012_SH0010`.
+2. Shot VFX berikutnya di scene yang sama mendapat `SH0020`, dan seterusnya. Scene terakhir diingat.
+3. Nama bisa diketik ulang manual. Nama dobel diberi peringatan.
+
+Format nama mengikuti **Technical Page > VFX > Konvensi nama shot**; kode project dari pengaturan project. Posisi
+reel diatur di **Reel di nama shot**. Nomor shot dihitung per reel, tidak menyeberang, dan nomor yang sudah
+diberikan tidak bergeser saat Anda menandai shot lain.
+
+Ke shot tracker, yang tersimpan hanya shot VFX, dan hanya setelah semuanya bernama.
+
+### Export marker
+
+- **Marker Resolve**: file EDL marker. Di Resolve: *Timelines > Import > Timeline Markers from EDL*. Warna ikut.
+- **Marker Premiere**: FCP7 XML berisi satu sequence dengan marker. Import ke Premiere, lalu salin marker ke
+  sequence Anda. Jenis marker tertulis di namanya, mis. `[VFX]`.
+- **VFX Breakdown CSV**, **Pull List CSV**, dan **VFX PDF** memuat marker di kolom scope / comments.
+
+## 11. Reel, versi, autosave, dan link untuk tim
+
+- **Satu tab per reel atau versi.** Buka EDL R1, R2, dan seterusnya lewat **Tambah EDL atau sesi**. Reel dan versi
+  dibaca dari nama file (`FILM_R4_LOCK_V3` menjadi `R4 v3`) dan bisa diubah. Cut baru menjadi tab baru, tab lama
+  tidak tertimpa.
+- **VFX CSV semua tab** menggabungkan shot VFX dari semua tab yang terbuka. Tutup dulu tab versi lama.
+- **Autosave.** Semua tab beserta marker dan notes tersimpan di browser ini. Video perlu dibuka ulang.
+- **Simpan sesi** mengunduh satu tab sebagai file `.json`. Kirim ke rekan; mereka membukanya lewat **Tambah EDL
+  atau sesi**. Video tidak ikut.
 - **Link untuk tim conform atau VFX.** Di halaman **Akses**, buat link view-only dan centang **Tool EDL (tanpa
-  shot tracker)**. Pemegang link bisa memakai tool ini tanpa login. Shot tracker tidak ikut terbagi, dan hasil
-  kerja mereka tersimpan di device mereka sendiri.
-- **EDL panjang.** Tabel menampilkan 100 baris per halaman; pencarian dan filter **Hanya yang ditandai** berlaku
-  ke semua event. Tool sudah dicoba dengan EDL 120 menit berisi 2.500 shot.
+  shot tracker)**. Pemegang link bisa memakai tool ini tanpa login, dan hasil kerja mereka tersimpan di device
+  mereka sendiri.
+- **EDL panjang.** Tabel menampilkan 100 baris per halaman. Tool sudah dicoba dengan EDL 120 menit berisi 2.500 shot.
 
 ## 12. Shot tracker
 

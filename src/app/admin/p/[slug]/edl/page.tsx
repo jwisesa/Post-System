@@ -18,7 +18,7 @@ export default async function EdlPage({ params }: { params: Promise<{ slug: stri
       </div>
         <div className="page-actions"><Link className="btn-secondary" href={`/admin/p/${slug}/edl/panduan`}>Panduan</Link></div>
       </div>
-      <EdlTool slug={slug} techFps={typeof spec.frameRate === "string" ? spec.frameRate : ""} canSave={can(role, "shot.edit")} />
+      <EdlTool slug={slug} techFps={typeof spec.frameRate === "string" ? spec.frameRate : ""} naming={{ code: project.code, convention: typeof spec.shotNaming === "string" ? spec.shotNaming : "" }} canSave={can(role, "shot.edit")} />
       <ShotTracker slug={slug} shots={shots} canEdit={can(role, "shot.edit")} canTrack={can(role, "shot.status")} />
     </div>
   );

@@ -161,14 +161,35 @@ it("exports the typed VFX scope and reads the marker timecode", () => {
 
 it("keeps a work session and merges player markers into the scope", async () => {
   const { readSession, scopeOf, toggleTerm } = await import("@/lib/edl/session");
-  const s = { v: 1, file: "r1", text: EDL, fps: "24", handles: 8, pattern: "", start: 10, step: 10, startTc: "", picked: [0], notes: { "0": "comp" }, markers: [] };
+  const s = { v: 1, file: "r1", text: EDL, fps: "24", handles: 8, pattern: "", start: 10, step: 10, startTc: "", picked: [0], notes: { "0": "comp" }, markers: [], reel: "", version: "", reelPos: "mid", scene: "", shots: {} };
   expect(readSession(JSON.stringify(s))).toEqual(s);
   expect(readSession(JSON.stringify({ ...s, picked: "x" }))).toBeNull();
   expect(readSession(EDL)).toBeNull();
   const [e] = parseEdl(EDL).events;
   const f = tcToFrames("01:00:01:00", 24);
-  expect(scopeOf(e, "comp", [{ f, note: "boom" }, { f: 1, note: "outside" }], 24)).toBe("comp; 01:00:01:00 boom");
+  expect(scopeOf(e, "comp", [{ f, note: "boom", kind: "vfx" }, { f: 1, note: "outside", kind: "vfx" }], 24)).toBe("comp; 01:00:01:00 [VFX] boom");
   expect(scopeOf(e, "", [], 24)).toBeUndefined();
   expect(toggleTerm("comp, cleanup", "Comp")).toBe("cleanup");
   expect(toggleTerm("", "comp")).toBe("comp");
+});
+
+it("reads reel and version, names VFX shots per reel, and writes marker files", async () => {
+  const m = await import("@/lib/edl/session");
+  expect(m.detectReel("FILM_R4_LOCK_V3")).toEqual({ reel: "R4", version: "v3" });
+  expect(m.detectReel("RD_TESCAM_03122026")).toEqual({ reel: "", version: "" });
+  expect(m.detectReel("film reel 02 cut")).toEqual({ reel: "R2", version: "" });
+  const o = { convention: "PRJ_SC012_SH0030", code: "RDK", reel: "R4", reelPos: "mid" as const, scene: "12", num: 10 };
+  expect(m.buildShotName(o)).toBe("RDK_R4_SC012_SH0010");
+  expect(m.buildShotName({ ...o, reelPos: "front" })).toBe("R4_RDK_SC012_SH0010");
+  expect(m.buildShotName({ ...o, reelPos: "none", convention: "" })).toBe("RDK_SC012_SH0010");
+  expect(m.buildShotName({ ...o, scene: "" })).toBe("");
+  expect(m.nextShotNum({ 0: { scene: "12", num: 20, name: "" }, 5: { scene: "13", num: 90, name: "" } }, "012")).toBe(30);
+  expect(m.nextShotNum({}, "12")).toBe(10);
+  const items = [{ f: tcToFrames("01:00:05:00", 24), kind: "vfx" as const, text: "[VFX] wire & rig" }];
+  expect(m.resolveMarkerEdl("R1", items, 24)).toContain(" |C:ResolveColorRed |M:[VFX] wire & rig |D:1");
+  const xml = m.premiereMarkerXml("R1", items, 24, tcToFrames("00:59:56:00", 24));
+  expect(xml).toContain("<in>216</in>");
+  expect(xml).toContain("wire &#38; rig");
+  // sessions saved before marker types existed still open
+  expect(m.readSession(JSON.stringify({ v: 1, file: "a", text: "x", fps: "24", handles: 8, pattern: "", start: 10, step: 10, startTc: "", picked: [], notes: {}, markers: [{ f: 1, note: "old" }] }))?.markers[0].kind).toBe("note");
 });

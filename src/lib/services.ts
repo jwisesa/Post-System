@@ -448,6 +448,7 @@ export async function getViewerData(db: Db, token: string) {
     naming: has.has("naming") ? { code: sc.project.code, schemes: await (await import("./naming/service")).listSchemes(db, sc.project.id) } : { code: "", schemes: [] },
     // The EDL tool runs in the viewer's browser; only the frame rate is sent, never the shot tracker.
     edlFps: has.has("edl") ? String((await getTechSpec(db, sc.project.id)).frameRate ?? "") : "",
+    edlNaming: has.has("edl") ? { code: sc.project.code, convention: String((await getTechSpec(db, sc.project.id)).shotNaming ?? "") } : { code: "", convention: "" },
     links: has.has("links") ? await (await import("./links/service")).listShareableLinks(db, sc.project.id) : [],
     // Follow-up is an internal working list (with PIC contact details); viewers never get it.
     today: has.has("today") ? { ...(await getToday(db, sc.project.id, today(), { includeInternal: false, hidden: sc.hidden })), followUp: [], feedback: [], signoffs: [] } : NO_TODAY,

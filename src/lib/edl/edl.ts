@@ -18,6 +18,8 @@ export type EdlEvent = {
   locatorTc?: string;
   /** VFX scope of work typed in the EDL tool; exports fall back to the locator. */
   scope?: string;
+  /** VFX shot name assigned in the EDL tool; wins over the pattern and the locator. */
+  name?: string;
   retime: string;
   comments: string[];
 };
@@ -97,7 +99,7 @@ export type ShotOptions = { fps: number; handles: number; pattern?: string; star
 
 /** Shot name per event: the pattern when given, else the event's locator. */
 const names = (events: EdlEvent[], o: ShotOptions) =>
-  events.map((e, i) => (o.pattern?.includes("#") ? shotName(o.pattern, i, o.start, o.step) : e.locator));
+  events.map((e, i) => e.name || (o.pattern?.includes("#") ? shotName(o.pattern, i, o.start, o.step) : e.locator));
 
 export function pullListRows(events: EdlEvent[], o: ShotOptions): string[][] {
   const shots = names(events, o);
