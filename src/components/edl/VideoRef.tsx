@@ -211,12 +211,12 @@ export function VideoPanel(props: PanelProps) {
   }, [url]);
 
   if (!url) return (
-    <div className="flex flex-wrap items-center gap-3">
-      <label className="btn-secondary cursor-pointer has-[:focus-visible]:outline-2">
+    <div className="flex flex-col items-center gap-3 rounded-lg border border-dashed border-line-strong bg-raised px-6 py-10 text-center" onDragOver={(e) => e.preventDefault()} onDrop={(e) => { e.preventDefault(); setError(false); open(e.dataTransfer.files?.[0]); }}>
+      <label className="btn !min-h-12 cursor-pointer !px-6 !text-base has-[:focus-visible]:outline-2">
         <input type="file" className="sr-only" onChange={(e) => { setError(false); open(e.target.files?.[0]); }} />
         Buka video referensi
       </label>
-      <span className="text-[13px] text-ink-2">Offline cut (MP4 atau MOV H.264). Diputar di device ini, tidak diunggah.</span>
+      <span className="text-[13px] text-ink-2">Offline cut (MP4 atau MOV H.264) untuk menandai shot langsung dari gambar. Diputar di device ini, tidak diunggah.</span>
     </div>
   );
 
@@ -242,7 +242,7 @@ export function VideoPanel(props: PanelProps) {
       <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Jenis marker">
         <span className="text-[13px] text-ink-2">{draft ? `Marker di ${framesToTc(draft.f, fps)}` : "Tambah marker"}</span>
         {KINDS.map((k, n) => (
-          <button key={k.key} type="button" className={draft?.kind === k.key ? "btn" : "btn-secondary"} aria-pressed={draft?.kind === k.key} onClick={() => begin(k.key)}>
+          <button key={k.key} type="button" className="btn-secondary aria-pressed:ring-2 aria-pressed:ring-inset aria-pressed:ring-[var(--accent)]" aria-pressed={draft?.kind === k.key} onClick={() => begin(k.key)}>
             <span className={`inline-block size-3 rounded-full ${k.dot}`} />{k.label}<span className="hidden text-xs opacity-60 [@media(hover:hover)]:inline">{n + 1}</span>
           </button>
         ))}

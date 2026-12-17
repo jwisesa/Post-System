@@ -30,6 +30,8 @@ const sessionSchema = z.object({
   reel: z.string().default(""),
   version: z.string().default(""),
   reelPos: z.enum(["none", "mid", "front"]).default("mid"),
+  /** Shot naming convention for this tab only (test cam, teaser); empty = the Technical Page one. */
+  convention: z.string().default(""),
   /** Last scene number typed, used for the next VFX shot. */
   scene: z.string().default(""),
   /** VFX shot naming per event index. `num` is assigned once so names do not shift; `name` is a manual override. */
@@ -95,6 +97,12 @@ export function buildShotName(o: { convention: string; code: string; reel: strin
   if (SC.test(t)) t = t.replace(SC, `SC${pad(SC, o.scene.trim())}`);
   t = t.replace(SH, `SH${pad(SH, o.num)}`);
   return reel && o.reelPos === "front" ? `${reel}_${t}` : t;
+}
+
+/** What `buildShotName` gets for a tab: its own convention is used as written, without inserting the reel. */
+export function namingFor(s: Pick<Session, "convention" | "reel" | "reelPos">, project: { code: string; convention: string }) {
+  const own = s.convention.trim();
+  return own ? { code: project.code, convention: own, reel: "", reelPos: "mid" as const } : { ...project, reel: s.reel, reelPos: s.reelPos };
 }
 
 type Labeled = { f: number; kind: Kind; text: string };

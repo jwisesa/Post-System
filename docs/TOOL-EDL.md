@@ -279,6 +279,11 @@ Format nama mengikuti **Technical Page > VFX > Konvensi nama shot**; kode projec
 reel diatur di **Reel di nama shot**. Nomor shot dihitung per reel, tidak menyeberang, dan nomor yang sudah
 diberikan tidak bergeser saat Anda menandai shot lain.
 
+Jika satu tab butuh nama sendiri (test cam, teaser, trailer), buka **Nama shot & pengaturan** dan isi **Konvensi nama
+shot untuk tab ini**, mis. `RDK_TESTCAM_SH0010`. Nama dipakai persis seperti ditulis. Technical Page tidak berubah.
+
+Semua file hasil (CSV, PDF, EDL, marker, sesi) ada di tombol **Export**.
+
 Ke shot tracker, yang tersimpan hanya shot VFX, dan hanya setelah semuanya bernama.
 
 ### Export marker

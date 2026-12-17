@@ -4,7 +4,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { saveShots } from "@/app/admin/shot-actions";
 import { Icon } from "@/components/ui/icons";
 import { pullListRows, shotInputs, toEdl, shotName, tcToFrames, vfxBreakdownRows, type Edl, type EdlEvent } from "@/lib/edl/edl";
-import { KINDS, buildShotName, detectReel, kindOf, markersIn, nextShotNum, premiereMarkerXml, readSession, resolveMarkerEdl, scopeOf, usesScene, type Kind, type Marker, type Session, type ShotNames } from "@/lib/edl/session";
+import { KINDS, buildShotName, detectReel, kindOf, markersIn, namingFor, nextShotNum, premiereMarkerXml, readSession, resolveMarkerEdl, scopeOf, usesScene, type Kind, type Marker, type Session, type ShotNames } from "@/lib/edl/session";
 import { parseTimeline } from "@/lib/edl/xml";
 import { toCsv } from "@/lib/schedule/csv";
 import { useToast } from "../ui/toast";
@@ -39,22 +39,26 @@ type Naming = { code: string; convention: string };
 type Doc = { id: string; session: Session };
 
 /** The events of a session with their exported name and scope of work filled in. */
-function enrich(events: EdlEvent[], s: Pick<Session, "notes" | "markers" | "shots" | "reel" | "reelPos">, naming: Naming, fps: number) {
+function enrich(events: EdlEvent[], s: Pick<Session, "notes" | "markers" | "shots" | "reel" | "reelPos" | "convention">, naming: Naming, fps: number) {
   return events.map((e, i) => {
     const shot = s.shots[i];
     const vfx = markersIn(e, s.markers, fps).some((m) => m.kind === "vfx");
-    return { ...e, scope: scopeOf(e, s.notes[i], s.markers, fps), name: vfx && shot ? shot.name.trim() || buildShotName({ ...naming, reel: s.reel, reelPos: s.reelPos, ...shot }) : undefined, vfx };
+    return { ...e, scope: scopeOf(e, s.notes[i], s.markers, fps), name: vfx && shot ? shot.name.trim() || buildShotName({ ...namingFor(s, naming), ...shot }) : undefined, vfx };
   });
 }
 
 function newSession(file: string, text: string, edl: Edl, fps: string, prev?: Session): Session {
   return {
-    v: 1, file, text, fps: edl.fps || fps, handles: 8, pattern: "", start: 10, step: 10, startTc: "", notes: {}, markers: [], scene: "", shots: {},
+    v: 1, file, text, fps: edl.fps || fps, handles: 8, pattern: "", start: 10, step: 10, startTc: "", notes: {}, markers: [], scene: "", shots: {}, convention: "",
     // only events the editor already marked start out ticked; the rest is marked here, against the picture
     picked: edl.events.flatMap((e, i) => (e.locator ? [i] : [])),
     ...detectReel(file, edl.title), reelPos: prev?.reelPos ?? "mid",
   };
 }
+
+/** Toggle chip: selected shows as a ring, so only real actions are filled with the accent colour. */
+const chip = "btn-secondary aria-pressed:ring-2 aria-pressed:ring-inset aria-pressed:ring-[var(--accent)]";
+const closeMenu = (e: React.MouseEvent<HTMLElement>) => { if ((e.target as HTMLElement).closest("button")) e.currentTarget.closest("details")!.open = false; };
 
 const tabLabel = (s: Session) => [s.reel, s.version].filter(Boolean).join(" ") || s.file;
 
@@ -124,34 +128,34 @@ export function EdlTool({ slug, techFps, naming, canSave }: { slug: string; tech
     csv("VFXBreakdown_semua_reel.csv", [["Reel / versi", ...vfxBreakdownRows([], { fps: 24, handles: 0 })[0]], ...rows]);
   }
 
+  const drop = {
+    onDragOver: (e: React.DragEvent) => e.preventDefault(),
+    onDrop: (e: React.DragEvent) => { e.preventDefault(); load(e.dataTransfer.files?.[0]); },
+  };
+  const picker = <input type="file" className="sr-only" onChange={(e) => { load(e.target.files?.[0]); e.target.value = ""; }} />;
+
   return (
     <div className="space-y-6">
-      <div
-        className="flex max-w-xl flex-wrap items-center gap-3 rounded-lg border border-dashed border-line-strong bg-raised p-4"
-        onDragOver={(e) => e.preventDefault()}
-        onDrop={(e) => { e.preventDefault(); load(e.dataTransfer.files?.[0]); }}
-      >
-        <label className="btn-secondary cursor-pointer has-[:focus-visible]:outline-2">
-          <input type="file" className="sr-only" onChange={(e) => { load(e.target.files?.[0]); e.target.value = ""; }} />
-          {docs.length ? "Tambah EDL atau sesi" : "Pilih file EDL atau sesi"}
-        </label>
-        <span className="text-[13px] text-ink-2">atau seret file ke sini: EDL (CMX3600), FCP7 XML, FCPXML, atau file sesi. Satu tab per reel atau versi, tersimpan otomatis di device ini.</span>
-      </div>
-
-      {error && <p className="tag tag-danger">{error}</p>}
-      {unsaved && <p className="tag tag-danger">Autosave gagal (penyimpanan browser penuh atau diblokir). Pakai Simpan sesi supaya kerjaan tidak hilang.</p>}
-
-      {docs.length > 0 && (
-        <div className="flex flex-wrap items-center gap-2">
+      {docs.length === 0 ? (
+        <div className="flex max-w-xl flex-col items-center gap-3 rounded-lg border border-dashed border-line-strong bg-raised px-6 py-10 text-center" {...drop}>
+          <label className="btn !min-h-12 cursor-pointer !px-6 !text-base has-[:focus-visible]:outline-2">{picker}Pilih file EDL atau sesi</label>
+          <span className="text-[13px] text-ink-2">atau seret file ke sini: EDL (CMX3600), FCP7 XML, FCPXML, atau file sesi. Tersimpan otomatis di device ini.</span>
+        </div>
+      ) : (
+        <div className="flex flex-wrap items-center gap-2 border-b border-line-strong pb-3" {...drop}>
           {docs.map((d) => (
             <span key={d.id} className="inline-flex items-center">
-              <button type="button" className={d.id === doc?.id ? "btn" : "btn-secondary"} aria-pressed={d.id === doc?.id} title={d.session.file} onClick={() => setActiveId(d.id)}>{tabLabel(d.session)}</button>
+              <button type="button" className={d.id === doc?.id ? chip : "btn-ghost"} aria-pressed={d.id === doc?.id} title={d.session.file} onClick={() => setActiveId(d.id)}>{tabLabel(d.session)}</button>
               <button type="button" className="btn-ghost btn-icon" aria-label={`Tutup ${tabLabel(d.session)}`} onClick={() => remove(d)}><Icon name="close" /></button>
             </span>
           ))}
-          {docs.length > 1 && <><span className="grow" /><button type="button" className="btn-secondary" onClick={allReelsCsv}><Icon name="download" />VFX CSV semua tab</button></>}
+          <label className="btn-ghost cursor-pointer has-[:focus-visible]:outline-2">{picker}<Icon name="plus" />Tambah EDL atau sesi</label>
+          {docs.length > 1 && <><span className="grow" /><button type="button" className="btn-ghost" onClick={allReelsCsv}><Icon name="download" />VFX CSV semua tab</button></>}
         </div>
       )}
+
+      {error && <p className="tag tag-danger">{error}</p>}
+      {unsaved && <p className="tag tag-danger">Autosave gagal (penyimpanan browser penuh atau diblokir). Pakai Simpan sesi supaya kerjaan tidak hilang.</p>}
 
       {doc && <EdlDoc key={doc.id} initial={doc.session} onChange={(session) => setDocs((all) => all.map((x) => (x.id === doc.id ? { ...x, session } : x)))} slug={slug} techFps={techFps} naming={naming} canSave={canSave} />}
     </div>
@@ -176,20 +180,21 @@ function EdlDoc({ initial, onChange, slug, techFps, naming, canSave }: { initial
   const [version, setVersion] = useState(initial.version);
   const [reelPos, setReelPos] = useState(initial.reelPos);
   const [scene, setScene] = useState(initial.scene);
+  const [convention, setConvention] = useState(initial.convention);
   const [shots, setShots] = useState<ShotNames>(initial.shots);
   const [query, setQuery] = useState("");
   const [onlyPicked, setOnlyPicked] = useState(false);
   const [kind, setKind] = useState<Kind | null>(null);
   const [page, setPage] = useState(0);
 
-  const session: Session = useMemo(() => ({ v: 1, file, text, fps, handles, pattern, start, step, startTc, picked: [...picked], notes, markers, reel, version, reelPos, scene, shots }), [file, text, fps, handles, pattern, start, step, startTc, picked, notes, markers, reel, version, reelPos, scene, shots]);
+  const session: Session = useMemo(() => ({ v: 1, file, text, fps, handles, pattern, start, step, startTc, picked: [...picked], notes, markers, reel, version, reelPos, convention, scene, shots }), [file, text, fps, handles, pattern, start, step, startTc, picked, notes, markers, reel, version, reelPos, convention, scene, shots]);
   const push = useRef(onChange);
   push.current = onChange;
   useEffect(() => { if (session.text) push.current(session); }, [session]);
 
   const rate = Number(fps) || 24;
   const video = useVideoRef(edl?.events ?? NONE, rate, startTc);
-  const enriched = useMemo(() => (edl ? enrich(edl.events, { notes, markers, shots, reel, reelPos }, naming, rate) : []), [edl, notes, markers, shots, reel, reelPos, naming, rate]);
+  const enriched = useMemo(() => (edl ? enrich(edl.events, { notes, markers, shots, reel, reelPos, convention }, naming, rate) : []), [edl, notes, markers, shots, reel, reelPos, convention, naming, rate]);
   const kindsOf = useMemo(() => (edl ? edl.events.map((e) => markersIn(e, markers, rate)) : []), [edl, markers, rate]);
   const events = useMemo(() => enriched.filter((_, i) => picked.has(i) && (!kind || kindsOf[i].some((m) => m.kind === kind))), [enriched, picked, kind, kindsOf]);
   const vfxEvents = events.filter((e) => e.vfx);
@@ -202,7 +207,7 @@ function EdlDoc({ initial, onChange, slug, techFps, naming, canSave }: { initial
   // writing a note on a shot also marks it, otherwise the note would be left out of the exports
   const note = (i: number, v: string) => { setNotes((n) => ({ ...n, [i]: v })); if (v) setPicked((p) => (p.has(i) ? p : new Set(p).add(i))); };
   const all = edl ? edl.events.map((_, i) => i) : [];
-  const withScene = usesScene(naming.convention);
+  const withScene = usesScene(convention.trim() || naming.convention);
   const numGroup = (v: string) => (withScene ? v : null);
   function renumber() {
     if (!window.confirm("Nomori ulang semua shot VFX di tab ini sesuai urutan timeline? Nama yang diketik manual ikut diganti.")) return;
@@ -281,62 +286,86 @@ function EdlDoc({ initial, onChange, slug, techFps, naming, canSave }: { initial
 
       {edl && edl.events.length > 0 && (
         <>
-          <div className="flex flex-wrap items-end gap-3">
-            <label className="field w-24"><span className="field-label">Frame rate</span><input value={fps} inputMode="decimal" onChange={(e) => setFps(e.target.value)} /></label>
-            <label className="field w-24"><span className="field-label">Handles (fr)</span><input type="number" min={0} value={handles} onChange={(e) => setHandles(Math.max(0, Number(e.target.value)))} /></label>
-            <label className="field w-56"><span className="field-label">Pola nama shot</span><input value={pattern} placeholder="PRJ_SC012_SH####" onChange={(e) => setPattern(e.target.value)} /></label>
-            <label className="field w-20"><span className="field-label">Mulai</span><input type="number" value={start} onChange={(e) => setStart(Number(e.target.value))} /></label>
-            <label className="field w-20"><span className="field-label">Langkah</span><input type="number" min={1} value={step} onChange={(e) => setStep(Number(e.target.value))} /></label>
-            <label className="field w-20"><span className="field-label">Reel</span><input value={reel} placeholder="R1" onChange={(e) => setReel(e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 6))} /></label>
-            <label className="field w-20"><span className="field-label">Versi</span><input value={version} placeholder="v3" onChange={(e) => setVersion(e.target.value.slice(0, 12))} /></label>
-            <label className="field w-48"><span className="field-label">Reel di nama shot</span>
-              <select value={reelPos} onChange={(e) => setReelPos(e.target.value as Session["reelPos"])}>
-                <option value="mid">Sesuai konvensi</option>
-                <option value="front">Paling depan</option>
-                <option value="none">Tanpa reel</option>
-              </select>
-            </label>
+          <div className="flex flex-wrap items-start gap-2">
+            <details className="min-w-64 flex-1 rounded-lg border border-line-strong bg-raised">
+              <summary className="flex min-h-11 cursor-pointer flex-wrap items-center gap-x-3 px-3 text-sm">
+                <b>Nama shot &amp; pengaturan</b>
+                <code className="text-ink-2">{buildShotName({ ...namingFor(session, naming), scene: scene || "12", num: 10 }) || "isi scene"}</code>
+              </summary>
+              <div className="space-y-4 border-t border-line-strong p-3">
+                <label className="field max-w-md"><span className="field-label">Konvensi nama shot untuk tab ini</span>
+                  <input value={convention} placeholder={naming.convention || "PRJ_SC###_SH####"} onChange={(e) => setConvention(e.target.value)} />
+                  <span className="field-hint">{convention.trim() ? "Dipakai persis seperti ditulis. Kosongkan untuk kembali ke Technical Page." : "Kosong = ikut Technical Page. Isi kalau tab ini beda, mis. RDK_TESTCAM_SH0010."}</span>
+                </label>
+                <div className="flex flex-wrap items-end gap-3">
+                  <label className="field w-20"><span className="field-label">Reel</span><input value={reel} placeholder="R1" onChange={(e) => setReel(e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 6))} /></label>
+                  <label className="field w-20"><span className="field-label">Versi</span><input value={version} placeholder="v3" onChange={(e) => setVersion(e.target.value.slice(0, 12))} /></label>
+                  {!convention.trim() && (
+                    <label className="field w-48"><span className="field-label">Reel di nama shot</span>
+                      <select value={reelPos} onChange={(e) => setReelPos(e.target.value as Session["reelPos"])}>
+                        <option value="mid">Sesuai konvensi</option>
+                        <option value="front">Paling depan</option>
+                        <option value="none">Tanpa reel</option>
+                      </select>
+                    </label>
+                  )}
+                  <label className="field w-24"><span className="field-label">Frame rate</span><input value={fps} inputMode="decimal" onChange={(e) => setFps(e.target.value)} /></label>
+                  <label className="field w-24"><span className="field-label">Handles (fr)</span><input type="number" min={0} value={handles} onChange={(e) => setHandles(Math.max(0, Number(e.target.value)))} /></label>
+                </div>
+                <div className="flex flex-wrap items-end gap-3">
+                  <label className="field w-56"><span className="field-label">Pola nama shot tanpa marker VFX</span><input value={pattern} placeholder="PRJ_SC012_SH####" onChange={(e) => setPattern(e.target.value)} /></label>
+                  <label className="field w-20"><span className="field-label">Mulai</span><input type="number" value={start} onChange={(e) => setStart(Number(e.target.value))} /></label>
+                  <label className="field w-20"><span className="field-label">Langkah</span><input type="number" min={1} value={step} onChange={(e) => setStep(Number(e.target.value))} /></label>
+                </div>
+              </div>
+            </details>
+            <details className="relative">
+              <summary className="btn-secondary !min-h-11 list-none [&::-webkit-details-marker]:hidden"><Icon name="download" />Export</summary>
+              <div className="absolute start-0 sm:start-auto sm:end-0 z-20 mt-1 flex w-60 flex-col items-stretch gap-0.5 rounded-lg border border-line-strong bg-raised p-2 shadow-lg [&_button]:!justify-start" onClick={closeMenu}>
+                <span className="px-2 text-xs text-ink-2">Shot yang dicentang ({events.length})</span>
+                <button type="button" className="btn-ghost" disabled={!events.length} onClick={() => csv(`${file}_VFXBreakdown.csv`, vfxBreakdownRows(events, opts))}>VFX Breakdown CSV</button>
+                <button type="button" className="btn-ghost" disabled={!events.length} onClick={pdf}>VFX PDF</button>
+                <button type="button" className="btn-ghost" disabled={!events.length} onClick={() => csv(`${file}_PullList.csv`, pullListRows(events, opts))}>Pull List CSV</button>
+                <button type="button" className="btn-ghost" disabled={!events.length} title={handles ? "Source diperlebar handles; record disusun berurutan dari 01:00:00:00" : "Record timecode dipertahankan"} onClick={() => download(`${file}_${handles ? "Pull" : "Shots"}.edl`, toEdl(edl.title || file, events, { ...opts, dropFrame: edl.dropFrame }))}>EDL</button>
+                <span className="mt-2 px-2 text-xs text-ink-2">Marker</span>
+                <button type="button" className="btn-ghost" disabled={!markers.some((m) => !kind || m.kind === kind)} title="Di Resolve: Timelines > Import > Timeline Markers from EDL" onClick={() => exportMarkers("resolve")}>Marker Resolve</button>
+                <button type="button" className="btn-ghost" disabled={!markers.some((m) => !kind || m.kind === kind)} title="FCP7 XML berisi satu sequence dengan marker" onClick={() => exportMarkers("premiere")}>Marker Premiere</button>
+                <span className="mt-2 px-2 text-xs text-ink-2">Kerjaan ini</span>
+                <button type="button" className="btn-ghost" title="Satu file berisi EDL, shot yang ditandai, notes, dan marker" onClick={() => download(`${file}_sesi.json`, JSON.stringify(session), "application/json")}>Simpan sesi (.json)</button>
+              </div>
+            </details>
+            {canSave && <button type="button" className={`${url ? "btn" : "btn-secondary"} !min-h-11`} disabled={!events.length || saving} onClick={save}><Icon name="plus" />Simpan ke shot tracker</button>}
           </div>
-          <p className="field-hint">Contoh nama shot VFX: <code>{buildShotName({ ...naming, reel, reelPos, scene: scene || "12", num: 10 })}</code>. {naming.convention ? "Mengikuti Konvensi nama shot di Technical Page." : "Konvensi nama shot di Technical Page belum diisi, memakai format bawaan."}</p>
-          <p className="field-hint">Tanpa pola (#### = nomor urut), nama shot diambil dari marker/locator tiap event.</p>
 
           {edl.maxFrame >= Math.round(rate) && <p className="tag tag-warn">EDL berisi frame :{edl.maxFrame}, tidak mungkin di {fps} fps. Periksa frame rate.</p>}
           {techFps && techFps !== fps && <p className="tag tag-warn">Frame rate berbeda dari Technical Page ({techFps}).</p>}
           {edl.dropFrame && <p className="tag tag-warn">EDL ini drop-frame; Pull In/Out dan durasi dihitung non-drop dan bisa meleset.</p>}
 
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="text-sm"><b>{events.length}</b> dari {edl.events.length} event dipilih{edl.title && <span className="muted"> · {edl.title}</span>}</span>
-            <button type="button" className="btn-ghost" onClick={() => setPicked(new Set(all))}>Semua</button>
-            <button type="button" className="btn-ghost" onClick={() => setPicked(new Set(all.filter((i) => edl.events[i].locator)))}>Hanya bermarker</button>
-            <button type="button" className="btn-ghost" onClick={() => setPicked(new Set())}>Kosongkan</button>
-            <span className="grow" />
-            <button type="button" className="btn-secondary" disabled={!markers.some((m) => !kind || m.kind === kind)} title="Di Resolve: Timelines > Import > Timeline Markers from EDL" onClick={() => exportMarkers("resolve")}><Icon name="download" />Marker Resolve</button>
-            <button type="button" className="btn-secondary" disabled={!markers.some((m) => !kind || m.kind === kind)} title="FCP7 XML berisi satu sequence dengan marker" onClick={() => exportMarkers("premiere")}><Icon name="download" />Marker Premiere</button>
-            <button type="button" className="btn" disabled={!events.length} onClick={() => csv(`${file}_PullList.csv`, pullListRows(events, opts))}><Icon name="download" />Pull List CSV</button>
-            <button type="button" className="btn-secondary" disabled={!events.length} onClick={() => csv(`${file}_VFXBreakdown.csv`, vfxBreakdownRows(events, opts))}><Icon name="download" />VFX Breakdown CSV</button>
-            <button type="button" className="btn-secondary" disabled={!events.length} title={handles ? "Source diperlebar handles; record disusun berurutan dari 01:00:00:00" : "Record timecode dipertahankan"} onClick={() => download(`${file}_${handles ? "Pull" : "Shots"}.edl`, toEdl(edl.title || file, events, { ...opts, dropFrame: edl.dropFrame }))}><Icon name="download" />EDL</button>
-            <button type="button" className="btn-secondary" disabled={!events.length} onClick={pdf}><Icon name="print" />VFX PDF</button>
-            <button type="button" className="btn-secondary" title="Satu file berisi EDL, shot yang ditandai, notes, dan marker. Kirim ke rekan, lalu buka lewat tombol Pilih file." onClick={() => download(`${file}_sesi.json`, JSON.stringify(session), "application/json")}><Icon name="download" />Simpan sesi</button>
-            {canSave && <button type="button" className="btn-secondary" disabled={!events.length || saving} onClick={save}><Icon name="plus" />Simpan ke shot tracker</button>}
-          </div>
-
           <VideoPanel {...video} startTc={startTc || video.firstTc} setStartTc={setStartTc} markers={markers} setMarkers={setMarkers} onAddMarker={addMarker} events={edl.events} fps={rate} picked={picked} scope={notes[video.active] ?? ""} onScope={(v) => note(video.active, v)} onToggle={() => toggle(video.active)} />
 
-          <div className="flex flex-wrap items-center gap-3">
-            <input type="search" className="w-64 max-w-full" value={query} placeholder="Cari shot, reel, clip, notes" aria-label="Cari event" onChange={(e) => setQuery(e.target.value)} />
-            <label className="check"><input type="checkbox" checked={onlyPicked} onChange={(e) => setOnlyPicked(e.target.checked)} /> Hanya yang dicentang</label>
-            <span className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Filter jenis marker">
-              <button type="button" className={kind ? "btn-secondary" : "btn"} aria-pressed={!kind} onClick={() => setKind(null)}>Semua jenis</button>
+          <div className="space-y-2">
+            <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Filter jenis marker">
+              <button type="button" className={chip} aria-pressed={!kind} onClick={() => setKind(null)}>Semua jenis</button>
               {KINDS.map((k) => (
-                <button key={k.key} type="button" className={kind === k.key ? "btn" : "btn-secondary"} aria-pressed={kind === k.key} onClick={() => setKind(kind === k.key ? null : k.key)}>
+                <button key={k.key} type="button" className={chip} aria-pressed={kind === k.key} onClick={() => setKind(kind === k.key ? null : k.key)}>
                   <span className={`inline-block size-3 rounded-full ${k.dot}`} />{k.label} {markers.filter((m) => m.kind === k.key).length || ""}
                 </button>
               ))}
-            </span>
+              <span className="grow" />
+              <input type="search" className="w-64 max-w-full" value={query} placeholder="Cari shot, reel, clip, notes" aria-label="Cari event" onChange={(e) => setQuery(e.target.value)} />
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="text-sm"><b>{events.length}</b> dari {edl.events.length} event dicentang{edl.title && <span className="muted"> · {edl.title}</span>}</span>
+              <button type="button" className="btn-ghost" onClick={() => setPicked(new Set(all))}>Semua</button>
+              <button type="button" className="btn-ghost" onClick={() => setPicked(new Set(all.filter((i) => edl.events[i].locator || kindsOf[i].length)))}>Hanya bermarker</button>
+              <button type="button" className="btn-ghost" onClick={() => setPicked(new Set())}>Kosongkan</button>
+              <label className="check"><input type="checkbox" checked={onlyPicked} onChange={(e) => setOnlyPicked(e.target.checked)} /> Hanya yang dicentang</label>
+              <span className="grow" />
+              {enriched.some((e) => e.vfx) && <button type="button" className="btn-ghost" onClick={renumber}>Urutkan nomor shot</button>}
+            </div>
           </div>
           {kind && <p className="field-hint">Export CSV, PDF, dan marker hanya memuat {kindOf(kind).label}.</p>}
           {unnamed > 0 && <p className="tag tag-warn">{unnamed} shot VFX belum bernama. {withScene ? "Isi nomor scene di barisnya, atau klik" : "Klik"} Urutkan nomor shot.</p>}
-          {enriched.some((e) => e.vfx) && <div><button type="button" className="btn-secondary" onClick={renumber}>Urutkan nomor shot</button></div>}
           {dupes.size > 0 && <p className="tag tag-danger">Nama shot dobel: {[...dupes].join(", ")}</p>}
 
           <div className="overflow-x-auto">

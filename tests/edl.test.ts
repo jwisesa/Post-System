@@ -161,7 +161,7 @@ it("exports the typed VFX scope and reads the marker timecode", () => {
 
 it("keeps a work session and merges player markers into the scope", async () => {
   const { readSession, scopeOf, toggleTerm } = await import("@/lib/edl/session");
-  const s = { v: 1, file: "r1", text: EDL, fps: "24", handles: 8, pattern: "", start: 10, step: 10, startTc: "", picked: [0], notes: { "0": "comp" }, markers: [], reel: "", version: "", reelPos: "mid", scene: "", shots: {} };
+  const s = { v: 1, file: "r1", text: EDL, fps: "24", handles: 8, pattern: "", start: 10, step: 10, startTc: "", picked: [0], notes: { "0": "comp" }, markers: [], reel: "", version: "", reelPos: "mid", convention: "", scene: "", shots: {} };
   expect(readSession(JSON.stringify(s))).toEqual(s);
   expect(readSession(JSON.stringify({ ...s, picked: "x" }))).toBeNull();
   expect(readSession(EDL)).toBeNull();
@@ -195,6 +195,9 @@ it("reads reel and version, names VFX shots per reel, and writes marker files", 
   expect(m.buildShotName({ ...flat, reel: "", num: 20 })).toBe("RDK_R1_SH0020");
   expect(m.buildShotName({ ...flat, reelPos: "front" })).toBe("R4_RDK_SH0010");
   expect(m.buildShotName({ ...flat, reelPos: "none" })).toBe("RDK_SH0010");
+  const project = { code: "RDK", convention: "RDK_R1_SH0010" };
+  expect(m.buildShotName({ ...m.namingFor({ convention: "RDK_TESTCAM_SH0010", reel: "R1", reelPos: "mid" }, project), scene: "", num: 20 })).toBe("RDK_TESTCAM_SH0020");
+  expect(m.buildShotName({ ...m.namingFor({ convention: "", reel: "R2", reelPos: "mid" }, project), scene: "", num: 20 })).toBe("RDK_R2_SH0020");
   const items = [{ f: tcToFrames("01:00:05:00", 24), kind: "vfx" as const, text: "[VFX] wire & rig" }];
   expect(m.resolveMarkerEdl("R1", items, 24)).toContain(" |C:ResolveColorRed |M:[VFX] wire & rig |D:1");
   const xml = m.premiereMarkerXml("R1", items, 24, tcToFrames("00:59:56:00", 24));
