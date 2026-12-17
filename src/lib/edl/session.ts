@@ -69,21 +69,31 @@ export function detectReel(...names: string[]) {
   return { reel: r ? `R${r}` : "", version: v ? `v${Number(v)}` : "" };
 }
 
-/** Next shot number in a scene: steps of 10, per reel (each reel is its own session). */
-export const nextShotNum = (shots: ShotNames, scene: string) =>
-  Math.max(0, ...Object.values(shots).filter((s) => Number(s.scene) === Number(scene)).map((s) => s.num)) + 10;
+// scenes are compared as typed, ignoring case and leading zeros: "012" = "12", and "12A" is its own scene
+const sceneKey = (s: string) => s.trim().toUpperCase().replace(/^0+(?=.)/, "");
 
-/** Shot name in the project's convention (Technical Page, e.g. `PRJ_SC012_SH0030`), with the reel where asked. */
+/** Next shot number: steps of 10, per reel (each reel is its own session) and per scene; `null` counts every shot. */
+export const nextShotNum = (shots: ShotNames, scene: string | null) =>
+  Math.max(0, ...Object.values(shots).filter((s) => scene === null || sceneKey(s.scene) === sceneKey(scene)).map((s) => s.num)) + 10;
+
+const SC = /SC(\d+|#+)/i, SH = /SH(\d+|#+)/i, REEL = /(^|_)R(\d+|#+)_/i;
+const template = (convention: string) => (SH.test(convention) ? convention.trim() : "PRJ_SC###_SH####");
+
+/** A convention without an `SC` part (e.g. `PRJ_R1_SH0010`) has no scene: shots are numbered through the reel. */
+export const usesScene = (convention: string) => SC.test(template(convention));
+
+/** Shot name in the project's convention (Technical Page), with the reel where asked. */
 export function buildShotName(o: { convention: string; code: string; reel: string; reelPos: Session["reelPos"]; scene: string; num: number }) {
-  if (!o.scene.trim()) return "";
-  const sc = /SC(\d+|#+)/i, sh = /SH(\d+|#+)/i;
-  let t = sc.test(o.convention) && sh.test(o.convention) ? o.convention.trim() : "PRJ_SC###_SH####";
-  t = t.replace(/(^|_)R(\d+|#+)(?=_)/i, "");
-  t = t.replace(/^_/, "").replace(/^PRJ(?=_)/, o.code || "PRJ");
+  let t = template(o.convention);
+  if (SC.test(t) && !o.scene.trim()) return "";
+  const written = REEL.exec(t)?.[2] ?? "";
+  const reel = o.reelPos === "none" ? "" : o.reel || (/^\d+$/.test(written) ? `R${written}` : "");
+  const part = reel && o.reelPos === "mid" ? `${reel}_` : "";
+  t = REEL.test(t) ? t.replace(REEL, `$1${part}`) : t.replace(SC.test(t) ? SC : SH, `${part}$&`);
+  t = t.replace(/^PRJ(?=_)/, o.code || "PRJ");
   const pad = (re: RegExp, v: string | number) => String(v).padStart(re.exec(t)![1].length, "0");
-  t = t.replace(sc, `\0SC${pad(sc, o.scene.trim())}`).replace(sh, `SH${pad(sh, o.num)}`);
-  const reel = o.reelPos === "none" ? "" : o.reel;
-  t = t.replace("\0", reel && o.reelPos === "mid" ? `${reel}_` : "");
+  if (SC.test(t)) t = t.replace(SC, `SC${pad(SC, o.scene.trim())}`);
+  t = t.replace(SH, `SH${pad(SH, o.num)}`);
   return reel && o.reelPos === "front" ? `${reel}_${t}` : t;
 }
 

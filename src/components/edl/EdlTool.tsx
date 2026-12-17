@@ -4,7 +4,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { saveShots } from "@/app/admin/shot-actions";
 import { Icon } from "@/components/ui/icons";
 import { pullListRows, shotInputs, toEdl, shotName, tcToFrames, vfxBreakdownRows, type Edl, type EdlEvent } from "@/lib/edl/edl";
-import { KINDS, buildShotName, detectReel, kindOf, markersIn, nextShotNum, premiereMarkerXml, readSession, resolveMarkerEdl, scopeOf, type Kind, type Marker, type Session, type ShotNames } from "@/lib/edl/session";
+import { KINDS, buildShotName, detectReel, kindOf, markersIn, nextShotNum, premiereMarkerXml, readSession, resolveMarkerEdl, scopeOf, usesScene, type Kind, type Marker, type Session, type ShotNames } from "@/lib/edl/session";
 import { parseTimeline } from "@/lib/edl/xml";
 import { toCsv } from "@/lib/schedule/csv";
 import { useToast } from "../ui/toast";
@@ -202,18 +202,30 @@ function EdlDoc({ initial, onChange, slug, techFps, naming, canSave }: { initial
   // writing a note on a shot also marks it, otherwise the note would be left out of the exports
   const note = (i: number, v: string) => { setNotes((n) => ({ ...n, [i]: v })); if (v) setPicked((p) => (p.has(i) ? p : new Set(p).add(i))); };
   const all = edl ? edl.events.map((_, i) => i) : [];
+  const withScene = usesScene(naming.convention);
+  const numGroup = (v: string) => (withScene ? v : null);
+  function renumber() {
+    if (!window.confirm("Nomori ulang semua shot VFX di tab ini sesuai urutan timeline? Nama yang diketik manual ikut diganti.")) return;
+    const next: ShotNames = {};
+    enriched.forEach((e, i) => {
+      if (!e.vfx) return;
+      const sc = shots[i]?.scene ?? scene;
+      next[i] = { scene: sc, num: nextShotNum(next, numGroup(sc)), name: "" };
+    });
+    setShots(next);
+  }
   function addMarker(m: Marker) {
     setMarkers((all) => [...all, m]);
     const i = edl?.events.findIndex((e) => m.f >= tcToFrames(e.recIn, rate) && m.f < tcToFrames(e.recOut, rate)) ?? -1;
     if (i < 0) return;
     setPicked((p) => (p.has(i) ? p : new Set(p).add(i)));
     // a VFX marker makes the event a VFX shot; its number is fixed now so later marks do not shift it
-    if (m.kind === "vfx") setShots((s) => (s[i] ? s : { ...s, [i]: { scene, num: nextShotNum(s, scene), name: "" } }));
+    if (m.kind === "vfx") setShots((s) => (s[i] ? s : { ...s, [i]: { scene, num: nextShotNum(s, numGroup(scene)), name: "" } }));
   }
   function sceneFor(i: number, v: string) {
     const value = v.replace(/[^\dA-Za-z]/g, "").slice(0, 6);
     setScene(value);
-    setShots((s) => { const { [i]: _old, ...rest } = s; return { ...rest, [i]: { name: s[i]?.name ?? "", scene: value, num: nextShotNum(rest, value) } }; });
+    setShots((s) => { const { [i]: _old, ...rest } = s; return { ...rest, [i]: { name: s[i]?.name ?? "", scene: value, num: nextShotNum(rest, numGroup(value)) } }; });
   }
   function exportMarkers(target: "resolve" | "premiere") {
     const items = markers.filter((m) => !kind || m.kind === kind).sort((a, b) => a.f - b.f).map((m) => {
@@ -255,7 +267,7 @@ function EdlDoc({ initial, onChange, slug, techFps, naming, canSave }: { initial
   async function save() {
     // with VFX markers in this reel, only those shots go to the tracker, and only once they are named
     const usesMarkers = enriched.some((e) => e.vfx);
-    if (usesMarkers && unnamed) return toast({ message: `${unnamed} shot VFX belum bernama. Isi nomor scene-nya dulu.`, tone: "error" });
+    if (usesMarkers && unnamed) return toast({ message: `${unnamed} shot VFX belum bernama.`, tone: "error" });
     setSaving(true);
     const r = await saveShots(slug, shotInputs(usesMarkers ? vfxEvents : events, opts));
     setSaving(false);
@@ -279,8 +291,8 @@ function EdlDoc({ initial, onChange, slug, techFps, naming, canSave }: { initial
             <label className="field w-20"><span className="field-label">Versi</span><input value={version} placeholder="v3" onChange={(e) => setVersion(e.target.value.slice(0, 12))} /></label>
             <label className="field w-48"><span className="field-label">Reel di nama shot</span>
               <select value={reelPos} onChange={(e) => setReelPos(e.target.value as Session["reelPos"])}>
-                <option value="mid">Sebelum scene (PRJ_R4_SC012)</option>
-                <option value="front">Paling depan (R4_PRJ_SC012)</option>
+                <option value="mid">Sesuai konvensi</option>
+                <option value="front">Paling depan</option>
                 <option value="none">Tanpa reel</option>
               </select>
             </label>
@@ -323,7 +335,8 @@ function EdlDoc({ initial, onChange, slug, techFps, naming, canSave }: { initial
             </span>
           </div>
           {kind && <p className="field-hint">Export CSV, PDF, dan marker hanya memuat {kindOf(kind).label}.</p>}
-          {unnamed > 0 && <p className="tag tag-warn">{unnamed} shot VFX belum bernama. Isi nomor scene di barisnya.</p>}
+          {unnamed > 0 && <p className="tag tag-warn">{unnamed} shot VFX belum bernama. {withScene ? "Isi nomor scene di barisnya, atau klik" : "Klik"} Urutkan nomor shot.</p>}
+          {enriched.some((e) => e.vfx) && <div><button type="button" className="btn-secondary" onClick={renumber}>Urutkan nomor shot</button></div>}
           {dupes.size > 0 && <p className="tag tag-danger">Nama shot dobel: {[...dupes].join(", ")}</p>}
 
           <div className="overflow-x-auto">
@@ -343,8 +356,8 @@ function EdlDoc({ initial, onChange, slug, techFps, naming, canSave }: { initial
                       <td data-note={enriched[i].vfx || undefined} className="px-2 py-1 whitespace-nowrap">
                         {enriched[i].vfx ? (
                           <span className="flex items-center gap-1.5">
-                            <input className="!w-16" value={shots[i]?.scene ?? ""} placeholder="Scene" aria-label={`Scene event ${e.num}`} onChange={(ev) => sceneFor(i, ev.target.value)} />
-                            <input className={`!w-52 ${dupes.has(enriched[i].name ?? "") ? "!border-red-600" : ""}`} value={shots[i]?.name || enriched[i].name || ""} placeholder="Nama shot" aria-label={`Nama shot event ${e.num}`} onChange={(ev) => setShots((s) => ({ ...s, [i]: { ...(s[i] ?? { scene, num: nextShotNum(s, scene) }), name: ev.target.value } }))} />
+                            {withScene && <input className="!w-16" value={shots[i]?.scene ?? ""} placeholder="Scene" aria-label={`Scene event ${e.num}`} onChange={(ev) => sceneFor(i, ev.target.value)} />}
+                            <input className={`!w-52 ${dupes.has(enriched[i].name ?? "") ? "!border-red-600" : ""}`} value={shots[i]?.name || enriched[i].name || ""} placeholder="Nama shot" aria-label={`Nama shot event ${e.num}`} onChange={(ev) => setShots((s) => ({ ...s, [i]: { ...(s[i] ?? { scene, num: nextShotNum(s, numGroup(scene)) }), name: ev.target.value } }))} />
                           </span>
                         ) : shot}
                       </td>

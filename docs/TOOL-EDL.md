@@ -268,11 +268,12 @@ filter itu.
 
 ### Nama shot VFX
 
-Shot yang punya marker **merah** adalah shot VFX dan mendapat kolom **Scene** dan **Nama shot**.
+Shot yang punya marker **merah** adalah shot VFX dan mendapat **Nama shot**, dengan format dari Technical Page.
 
-1. Isi nomor scene, mis. `12`. Nama terisi otomatis, mis. `RDK_R4_SC012_SH0010`.
-2. Shot VFX berikutnya di scene yang sama mendapat `SH0020`, dan seterusnya. Scene terakhir diingat.
+1. Jika konvensinya tanpa scene, mis. `RDK_R1_SH0010`, nama langsung terisi: `SH0010`, `SH0020`, dan seterusnya.
+2. Jika konvensinya memakai scene, mis. `RDK_SC012_SH0010`, isi kolom **Scene** dulu. Nomor shot dihitung per scene.
 3. Nama bisa diketik ulang manual. Nama dobel diberi peringatan.
+4. **Urutkan nomor shot** menomori ulang semua shot VFX sesuai urutan timeline, misalnya setelah menandai tidak berurutan.
 
 Format nama mengikuti **Technical Page > VFX > Konvensi nama shot**; kode project dari pengaturan project. Posisi
 reel diatur di **Reel di nama shot**. Nomor shot dihitung per reel, tidak menyeberang, dan nomor yang sudah

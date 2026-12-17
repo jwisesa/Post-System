@@ -185,6 +185,16 @@ it("reads reel and version, names VFX shots per reel, and writes marker files", 
   expect(m.buildShotName({ ...o, scene: "" })).toBe("");
   expect(m.nextShotNum({ 0: { scene: "12", num: 20, name: "" }, 5: { scene: "13", num: 90, name: "" } }, "012")).toBe(30);
   expect(m.nextShotNum({}, "12")).toBe(10);
+  // scenes with letters still count up
+  expect(m.nextShotNum({ 0: { scene: "TESTCA", num: 10, name: "" } }, "testca")).toBe(20);
+  expect(m.nextShotNum({ 0: { scene: "12", num: 20, name: "" } }, null)).toBe(30);
+  // a convention without SC gets no scene
+  const flat = { ...o, convention: "RDK_R1_SH0010", scene: "" };
+  expect(m.usesScene(flat.convention)).toBe(false);
+  expect(m.buildShotName(flat)).toBe("RDK_R4_SH0010");
+  expect(m.buildShotName({ ...flat, reel: "", num: 20 })).toBe("RDK_R1_SH0020");
+  expect(m.buildShotName({ ...flat, reelPos: "front" })).toBe("R4_RDK_SH0010");
+  expect(m.buildShotName({ ...flat, reelPos: "none" })).toBe("RDK_SH0010");
   const items = [{ f: tcToFrames("01:00:05:00", 24), kind: "vfx" as const, text: "[VFX] wire & rig" }];
   expect(m.resolveMarkerEdl("R1", items, 24)).toContain(" |C:ResolveColorRed |M:[VFX] wire & rig |D:1");
   const xml = m.premiereMarkerXml("R1", items, 24, tcToFrames("00:59:56:00", 24));
