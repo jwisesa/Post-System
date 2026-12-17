@@ -51,6 +51,14 @@ describe("new framing fields", () => {
 });
 
 describe("checker board", () => {
+  it("computes whole squares from paper size and square size", () => {
+    const c = buildChecker({ ...CD, by: "paper", paper: "a4", cell: "25", margin: "10" });
+    expect([c.cols.length, c.rows.length, c.board, c.boardH]).toEqual([11, 7, 297, 210]);
+    expect(c.W / c.sx * 25).toBeCloseTo(297, 0);
+    const p = buildChecker({ ...CD, by: "paper", paper: "a3", orient: "portrait", cell: "50", margin: "0", layers: "" });
+    expect([p.cols.length, p.rows.length]).toEqual([5, 8]);
+    expect(buildChecker({ ...CD, by: "paper", paper: "a4", cell: "400" }).cols).toHaveLength(0);
+  });
   it("squares are integer and truly square after desqueeze", () => {
     expect(squarePx(180, 1)).toEqual({ sx: 180, sy: 180 });
     for (const sq of [1.3, 1.5, 1.8, 2]) { const { sx, sy } = squarePx(200, sq); expect(Number.isInteger(sx) && Number.isInteger(sy)).toBe(true); expect(sx * sq).toBeCloseTo(sy, 9); }

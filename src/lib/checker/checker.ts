@@ -7,7 +7,12 @@ import { chartFileName, versionLabel } from "@/lib/naming/naming";
 export const COLORS = [{ id: "bw", label: "Hitam / putih" }, { id: "green", label: "Hijau / hitam" }, { id: "blue", label: "Biru / hitam" }];
 export const CONTRASTS = ["100", "75", "50", "25"];
 export const LAYERS = { x: "Silang tengah", o: "Lingkaran", m: "Penanda sudut", k: "Koordinat kotak", i: "Strip info" } as const;
-export const DEFAULTS = { cam: CAMERAS[0].id, mode: "", cw: "3840", ch: "2160", sq: "1", out: "desqueezed", by: "count", count: "12", px: "200", edge: "fill", color: "bw", contrast: "100", layers: "xomi", project: "", lens: "", focal: "", board: "", cell: "50", ver: "1" };
+/** Short side × long side, in mm. */
+export const PAPERS = [
+  { id: "a4", label: "A4", mm: [210, 297] }, { id: "a3", label: "A3", mm: [297, 420] }, { id: "a2", label: "A2", mm: [420, 594] },
+  { id: "a1", label: "A1", mm: [594, 841] }, { id: "a0", label: "A0", mm: [841, 1189] },
+];
+export const DEFAULTS = { paper: "a4", orient: "landscape", margin: "10", pw: "500", ph: "700", cam: CAMERAS[0].id, mode: "", cw: "3840", ch: "2160", sq: "1", out: "desqueezed", by: "count", count: "12", px: "200", edge: "fill", color: "bw", contrast: "100", layers: "xomi", project: "", lens: "", focal: "", board: "", cell: "50", ver: "1" };
 export type CState = typeof DEFAULTS;
 
 export function parseChecker(q: Record<string, string | string[] | undefined>, project = ""): CState {
@@ -46,7 +51,41 @@ export function axis(len: number, centre: number, step: number, from: number, to
   return cells;
 }
 
+const num = (v: string, lo: number, hi: number, d: number) => (Number.isFinite(+v) && v.trim() ? Math.min(hi, Math.max(lo, +v)) : d);
+
+/** Printed board: paper size and square size in mm are given, the number of whole squares each way is computed. */
+function buildPaper(s: CState) {
+  const known = PAPERS.find((x) => x.id === s.paper);
+  const sides = known ? known.mm : [num(s.pw, 50, 5000, 500), num(s.ph, 50, 5000, 700)];
+  const short = Math.min(...sides), long = Math.max(...sides);
+  const [pw, ph] = s.orient === "portrait" ? [short, long] : [long, short];
+  const mm = num(s.cell, 2, 2000, 50), margin = num(s.margin, 0, short / 3, 10);
+  const stripMm = s.layers.includes("i") ? 6 : 0;
+  // 300 dpi, lowered for large sheets so the PNG stays within what a browser canvas can draw
+  const sx = Math.max(1, Math.round(mm * Math.min(300, (8000 * 25.4) / long) / 25.4)), scale = sx / mm;
+  const W = Math.round(pw * scale), H = Math.round(ph * scale), bar = Math.round(stripMm * scale);
+  const fit = (len: number, edge: number) => Math.max(0, Math.floor((len - 2 * edge) / mm + 1e-9));
+  const line = (count: number, len: number) => { const from = Math.floor((len - count * sx) / 2); return Array.from({ length: count }, (_, n) => ({ a: from + n * sx, b: from + (n + 1) * sx, n })); };
+  let nx = fit(pw, margin), ny = fit(ph, Math.max(margin, stripMm));
+  if (!nx || !ny) nx = ny = 0;
+  const cols = line(nx, W), rows = line(ny, H);
+  const grid: Rect = nx ? { x: cols[0].a, y: rows[0].a, w: nx * sx, h: ny * sx } : { x: 0, y: 0, w: 0, h: 0 };
+  const k = (CONTRASTS.includes(s.contrast) ? +s.contrast : 100) / 100;
+  return {
+    W, H, sensorW: W, squeeze: 1, desq: false, bar, sx, sy: sx, cx: Math.floor(W / 2), cy: Math.floor(H / 2), cols, rows, grid, mm,
+    board: pw, boardH: ph, size: `${+mm.toFixed(1)} mm (${+(mm / 10).toFixed(2)} cm)`,
+    camera: `${known?.label ?? "Kertas custom"} ${pw} × ${ph} mm · ${nx} × ${ny} kotak`, ...palette(s.color, k), bg: "#ffffff",
+    layers: s.layers, project: s.project, lens: s.lens, focal: s.focal, ver: versionLabel(s.ver),
+  };
+}
+
+function palette(color: string, k: number) {
+  const hex = (r: number, g: number, b: number) => "#" + [r, g, b].map((v) => Math.round(127.5 + (v - 127.5) * k).toString(16).padStart(2, "0")).join("");
+  return { light: color === "green" ? hex(0, 255, 0) : color === "blue" ? hex(0, 110, 255) : hex(255, 255, 255), dark: hex(0, 0, 0) };
+}
+
 export function buildChecker(s: CState) {
+  if (s.by === "paper") return buildPaper(s);
   const custom = s.cam === "custom";
   const cam = CAMERAS.find((c) => c.id === s.cam) ?? CAMERAS[0], mode = cam.modes.find((m) => m.id === s.mode) ?? cam.modes[0];
   const sensorW = custom ? clamp(s.cw, 320, 16384, 3840) : mode.px[0], H = custom ? clamp(s.ch, 240, 16384, 2160) : mode.px[1];
@@ -67,9 +106,7 @@ export function buildChecker(s: CState) {
   const size = `${+mm.toFixed(1)} mm (${+(mm / 10).toFixed(2)} cm)`;
   const camera = custom ? "Custom" : `${cam.brand} ${cam.name} · ${mode.label}`;
   const k = (CONTRASTS.includes(s.contrast) ? +s.contrast : 100) / 100;
-  const hex = (r: number, g: number, b: number) => "#" + [r, g, b].map((v) => Math.round(127.5 + (v - 127.5) * k).toString(16).padStart(2, "0")).join("");
-  const light = s.color === "green" ? hex(0, 255, 0) : s.color === "blue" ? hex(0, 110, 255) : hex(255, 255, 255), dark = hex(0, 0, 0);
-  return { W, H, sensorW, squeeze, desq, bar, sx, sy, cx, cy, cols, rows, grid, mm, board, boardH, size, camera, light, dark, layers: s.layers, project: s.project, lens: s.lens, focal: s.focal, ver: versionLabel(s.ver) };
+  return { ...palette(s.color, k), bg: "#808080", W, H, sensorW, squeeze, desq, bar, sx, sy, cx, cy, cols, rows, grid, mm, board, boardH, size, camera, layers: s.layers, project: s.project, lens: s.lens, focal: s.focal, ver: versionLabel(s.ver) };
 }
 export type Checker = ReturnType<typeof buildChecker>;
 /** A, B, ... Z, AA, AB ... */

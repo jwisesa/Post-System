@@ -18,7 +18,7 @@ export function CheckerBoard({ c, fonts, svgRef }: { c: Checker; fonts: { mono: 
   const infoSize = Math.min(Math.floor(bar * 0.55), Math.floor((W * 0.98) / (info.length * 0.62)));
   return (
     <svg ref={svgRef} xmlns="http://www.w3.org/2000/svg" viewBox={`0 0 ${W} ${H}`} width={W} height={H} role="img" aria-label={`Checker board ${W} × ${H}, kotak ${sx} × ${sy} px`} style={{ display: "block", width: "100%", height: "100%" }}>
-      <rect width={W} height={H} fill="#808080" shapeRendering="crispEdges" />
+      <rect width={W} height={H} fill={c.bg} shapeRendering="crispEdges" />
       <rect x={grid.x} y={grid.y} width={grid.w} height={grid.h} fill={c.light} shapeRendering="crispEdges" />
       <path d={dark} fill={c.dark} shapeRendering="crispEdges" />
       {labels && fs >= 8 && <g fontFamily={fonts.mono} fontSize={fs} textAnchor="middle">
